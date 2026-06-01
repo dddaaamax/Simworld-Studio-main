@@ -1,0 +1,13 @@
+{
+  "assets": [
+    {
+      "id": "BP_ModernTower_01",
+      "path": "/Game/CustomAssets/Buildings/BP_ModernTower_01.BP_ModernTower_01_C",
+      "category": "buildings",
+      "tags": ["downtown", "tower", "modern", "tall"],
+      "description": "Example custom high-rise tower entry. Replace this path with a real Blueprint asset after importing it into UE.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": false
+    }
+  ]
+}

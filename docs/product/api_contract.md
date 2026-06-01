@@ -97,21 +97,31 @@ Each event data:
 ## Assets
 
 ```
-GET /api/assets
+GET /api/assets?path=/&q=&category=&page=0&limit=30
 → {
-    categories: {
-      buildings: [...],
-      trees: [...],
-      vehicles: [...],
-      street_furniture: [...],
-      roads: [...],
-      static_meshes: [...],
-      agents: [...],
-      maps: [...]
-    },
-    total: number
+    path: string,
+    dirs: string[],
+    assets: [
+      {
+        name: string,
+        fullPath: string,
+        type: "blueprint" | "static_mesh" | "map" | "agent" | "asset",
+        category: string,
+        spawnTool: string | null,
+        tags?: string[],
+        description?: string
+      }
+    ],
+    total: number,
+    page: number,
+    hasMore: boolean,
+    counts: Record<string, number>
   }
 ```
+
+The asset catalog merges built-in `assets_full.json` entries with enabled entries
+from `server/custom_assets.json`. UE dynamic folder browsing uses the same
+endpoint by passing a `/Game/...` path.
 
 ---
 
