@@ -20,9 +20,11 @@ const COOLDOWN={
   delete_actor:100,
   _default:50,               // reads / queries are light
 };
+const DEFAULT_UE_TIMEOUT_MS=parseInt(process.env.SIMWORLD_UE_COMMAND_TIMEOUT_MS||"30000",10);
+const PYTHON_UE_TIMEOUT_MS=parseInt(process.env.SIMWORLD_UE_PYTHON_TIMEOUT_MS||"120000",10);
 let _lastCmdEnd=0,_lastCooldown=50;
 
-function ueCommand(e,t,s=3e4){return new Promise((n,o)=>{cmdQueue.push({type:e,params:t,timeoutMs:s,resolve:n,reject:o}),processQueue()})}
+function ueCommand(e,t,s=DEFAULT_UE_TIMEOUT_MS){return new Promise((n,o)=>{cmdQueue.push({type:e,params:t,timeoutMs:s,resolve:n,reject:o}),processQueue()})}
 
 function processQueue(){
   if(cmdRunning||cmdQueue.length===0)return;
@@ -218,7 +220,7 @@ else:
 
 subsys.set_level_viewport_camera_info(cam_loc, cam_rot)
 print(f"Camera: loc=({cam_loc.x:.0f},{cam_loc.y:.0f},{cam_loc.z:.0f}) rot=({cam_rot.pitch:.1f},{cam_rot.yaw:.1f},0.0) scene_actors={count}")
-`;return ueCommand("execute_python_script",{script:n})}async function toolExecutePython({script:e}){return ueCommand("execute_python_script",{script:e})}function toolListAssets({category:e}){if(e&&ASSETS[e])return{category:e,assets:ASSETS[e]};const t={};for(const[s,n]of Object.entries(ASSETS))n.items?t[s]={count:n.items.length,description:n.description,items:n.items}:n.ids?t[s]={count:n.ids.length,description:n.description,example:n.example,notes:n.notes}:t[s]={description:n.description};return t}async function toolSetupEnvironment({ground_size:e,time_of_day:t}){const s=e||200,n=t||"afternoon",o={morning:{pitch:-25,yaw:-120},noon:{pitch:-75,yaw:-30},afternoon:{pitch:-45,yaw:30},sunset:{pitch:-10,yaw:60},night:{pitch:10,yaw:0}},r=o[n]||o.afternoon,c=await ueCommand("execute_python_script",{script:`
+`;return ueCommand("execute_python_script",{script:n})}async function toolExecutePython({script:e}){return ueCommand("execute_python_script",{script:e},PYTHON_UE_TIMEOUT_MS)}function toolListAssets({category:e}){if(e&&ASSETS[e])return{category:e,assets:ASSETS[e]};const t={};for(const[s,n]of Object.entries(ASSETS))n.items?t[s]={count:n.items.length,description:n.description,items:n.items}:n.ids?t[s]={count:n.ids.length,description:n.description,example:n.example,notes:n.notes}:t[s]={description:n.description};return t}async function toolSetupEnvironment({ground_size:e,time_of_day:t}){const s=e||200,n=t||"afternoon",o={morning:{pitch:-25,yaw:-120},noon:{pitch:-75,yaw:-30},afternoon:{pitch:-45,yaw:30},sunset:{pitch:-10,yaw:60},night:{pitch:10,yaw:0}},r=o[n]||o.afternoon,c=await ueCommand("execute_python_script",{script:`
 import unreal
 subsys = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
@@ -569,7 +571,7 @@ async function toolCheckFloating({threshold_cm, actor_names} = {}) {
   if (names.length === 0)
     return {status:"ok", message:"No spawned actors to check", floating:[], checked:0};
   const script = _buildSceneCheckScript(names, threshold, 'floating');
-  const raw  = await ueCommand("execute_python_script", {script}, 30000);
+  const raw  = await ueCommand("execute_python_script", {script}, PYTHON_UE_TIMEOUT_MS);
   const logs = (raw?.result?.python_logs || []);
   let data   = {floating:[], checked:names.length};
   for (const l of logs) {
@@ -591,7 +593,7 @@ async function toolCheckCollisions({actor_names, touch_tolerance_cm} = {}) {
   if (names.length === 0)
     return {status:"ok", message:"No spawned actors to check", collisions:[], checked:0};
   const script = _buildSceneCheckScript(names, 50, 'collisions');
-  const raw  = await ueCommand("execute_python_script", {script}, 30000);
+  const raw  = await ueCommand("execute_python_script", {script}, PYTHON_UE_TIMEOUT_MS);
   const logs = (raw?.result?.python_logs || []);
   let data   = {collisions:[], checked:names.length};
   for (const l of logs) {

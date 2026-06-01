@@ -8,8 +8,6 @@
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1220;overflow:hidden;
   font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#fff}
-
-/* player.js root elements — fill full viewport */
 #playerUI,#videoElementParent{
   position:absolute!important;inset:0!important;
   width:100%!important;height:100%!important;
@@ -19,41 +17,40 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1220;overflow:
   width:100%!important;height:100%!important;
   object-fit:contain!important;display:block!important;
 }
-
-/* Hide ALL Cirrus UI chrome */
 #uiFeatures,#controls,#settings-panel,#stats-panel,
 #settingsBtn,#statsBtn,#xrBtn,#fullscreen-btn,
 #connection,#qualityText,#qualityStatus,#ControlStats,
 #additionalinfo,.tooltiptext,
 #latencyTestContainer,#dataChannelLatencyTestContainer,
 #statisticsContainer{display:none!important}
-
-/* Keep click-to-start overlays in DOM (dispatchEvent needs them) but invisible */
 #connectOverlay,#playOverlay{opacity:0!important;pointer-events:none!important}
-
-/* Status overlay */
 #sw-status-overlay{
   position:fixed;inset:0;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   background:rgba(11,18,32,0.92);z-index:999;gap:16px;
-  transition:opacity 0.3s;
-  pointer-events:none;
+  transition:opacity 0.3s;pointer-events:none;
 }
-#sw-status-overlay.hidden{opacity:0;}
+#sw-status-overlay.hidden{opacity:0}
 #sw-spinner{
   width:44px;height:44px;border-radius:50%;
   border:3px solid rgba(37,99,235,0.25);border-top-color:#2563eb;
   animation:sw-spin 0.9s linear infinite;
 }
 @keyframes sw-spin{to{transform:rotate(360deg)}}
-#sw-status-text{font-size:15px;font-weight:600;color:#e2e8f0;}
-#sw-status-sub{font-size:12px;color:#64748b;text-align:center;max-width:280px;line-height:1.5;}
+#sw-status-text{font-size:15px;font-weight:600;color:#e2e8f0}
+#sw-status-sub{font-size:12px;color:#64748b;text-align:center;max-width:360px;line-height:1.5}
+#sw-diagnostics{
+  position:fixed;left:10px;bottom:10px;z-index:1001;
+  min-width:260px;max-width:520px;padding:8px 10px;
+  background:rgba(2,6,23,0.78);border:1px solid rgba(148,163,184,0.24);
+  border-radius:8px;color:#cbd5e1;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  pointer-events:none;white-space:pre-wrap;
+}
+#sw-diagnostics strong{color:#93c5fd}
+#sw-diagnostics .warn{color:#fca5a5}
 </style>
 
 <script>
-// ── Step 1: Translate ?cirrus=<port> → ?ss=ws://host:port ────────────────────
-// Also inject default Pixel Streaming URL params for best latency & input.
-// player.js uses useUrlParams:true so it reads all of these.
 (function() {
   var p = new URLSearchParams(location.search);
   var changed = false;
@@ -78,13 +75,10 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1220;overflow:
     setDefault('ss', wsUrl);
   }
 
-  // Auto-connect & auto-play
   setDefault('AutoConnect',    'true');
   setDefault('AutoPlayVideo',  'true');
   setDefault('StartVideoMuted','true');
   setDefault('WaitForStreamer','true');
-
-  // Input: enable all, hovering mouse for frictionless control
   setDefault('HoveringMouse', 'true');
   setDefault('KeyboardInput', 'true');
   setDefault('MouseInput',    'true');
@@ -92,8 +86,6 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1220;overflow:
   setDefault('TouchInput',    'true');
   setDefault('FakeMouseWithTouches', 'false');
   setDefault('SuppressBrowserKeys',  'false');
-
-  // Quality: player controls quality, match resolution, no AFK timeout
   setDefault('ControlsQuality',   'true');
   setDefault('MatchViewportRes',  'true');
   setDefault('TimeoutIfIdle',     'false');
@@ -102,26 +94,130 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1220;overflow:
   if (changed) history.replaceState({}, '', location.pathname + '?' + p.toString());
 })();
 
-// ── Step 2: Monkey-patch WebSocket as backup ─────────────────────────────────
-// player.js reads ?ss= directly, but this catches any fallback connections.
+window._swDiag = {
+  cirrusWs: window._swCirrusWs || '(default)',
+  streamers: [],
+  subscribed: '',
+  signalingState: 'new',
+  iceConnectionState: 'new',
+  connectionState: 'new',
+  videoTrack: false,
+  candidateType: '',
+  warning: ''
+};
+
+function swSetDiag(patch) {
+  Object.assign(window._swDiag, patch || {});
+  var el = document.getElementById('sw-diagnostics');
+  if (!el) return;
+  var d = window._swDiag;
+  var streamerText = d.streamers.length ? d.streamers.join(', ') : '(waiting)';
+  var warn = d.warning ? '\n' + d.warning : '';
+  el.innerHTML =
+    '<strong>Cirrus</strong> ' + swEsc(d.cirrusWs) + '\n' +
+    '<strong>Streamers</strong> ' + swEsc(streamerText) + '\n' +
+    '<strong>Subscribed</strong> ' + swEsc(d.subscribed || '(auto)') + '\n' +
+    '<strong>ICE</strong> ' + swEsc(d.iceConnectionState) + ' / ' + swEsc(d.connectionState) + '\n' +
+    '<strong>Signal</strong> ' + swEsc(d.signalingState) + '\n' +
+    '<strong>Video track</strong> ' + (d.videoTrack ? 'yes' : 'no') + '\n' +
+    '<strong>Candidate</strong> ' + swEsc(d.candidateType || '(unknown)') +
+    (warn ? '<span class=\"warn\">' + swEsc(warn) + '</span>' : '');
+}
+
+function swEsc(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\"/g, '&quot;');
+}
+
 (function() {
   if (!window._swCirrusWs) return;
-  var _OrigWS = window.WebSocket;
-  var _pageOriginWs = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
+  var OrigWS = window.WebSocket;
+  var pageOriginWs = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host;
   window.WebSocket = function(url, protocols) {
-    if (typeof url === 'string' && url.startsWith(_pageOriginWs)) {
+    if (typeof url === 'string' && url.startsWith(pageOriginWs)) {
       url = window._swCirrusWs;
     }
-    return protocols ? new _OrigWS(url, protocols) : new _OrigWS(url);
+    var ws = protocols ? new OrigWS(url, protocols) : new OrigWS(url);
+    var originalSend = ws.send.bind(ws);
+    ws.send = function(data) {
+      try {
+        var msg = JSON.parse(data);
+        if (msg.type === 'subscribe') swSetDiag({ subscribed: msg.streamerId || '(auto)' });
+      } catch (e) {}
+      return originalSend(data);
+    };
+    ws.addEventListener('message', function(event) {
+      try {
+        var msg = JSON.parse(event.data);
+        if (msg.type === 'streamerList') {
+          var ids = Array.isArray(msg.ids) ? msg.ids : [];
+          swSetDiag({
+            streamers: ids,
+            warning: ids.length > 1
+              ? 'Multiple streamers detected; restart Colab runtime or clean stale UE/Cirrus processes.'
+              : ''
+          });
+        }
+      } catch (e) {}
+    });
+    return ws;
   };
-  window.WebSocket.CONNECTING = _OrigWS.CONNECTING;
-  window.WebSocket.OPEN       = _OrigWS.OPEN;
-  window.WebSocket.CLOSING    = _OrigWS.CLOSING;
-  window.WebSocket.CLOSED     = _OrigWS.CLOSED;
-  window.WebSocket.prototype  = _OrigWS.prototype;
+  window.WebSocket.CONNECTING = OrigWS.CONNECTING;
+  window.WebSocket.OPEN       = OrigWS.OPEN;
+  window.WebSocket.CLOSING    = OrigWS.CLOSING;
+  window.WebSocket.CLOSED     = OrigWS.CLOSED;
+  window.WebSocket.prototype  = OrigWS.prototype;
 })();
 
-// ── Silence benign player.js console noise ───────────────────────────────────
+(function() {
+  var OrigPC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+  if (!OrigPC) return;
+  window.RTCPeerConnection = function(config) {
+    var pc = new OrigPC(config);
+    function update() {
+      swSetDiag({
+        signalingState: pc.signalingState || 'unknown',
+        iceConnectionState: pc.iceConnectionState || 'unknown',
+        connectionState: pc.connectionState || 'unknown'
+      });
+    }
+    pc.addEventListener('signalingstatechange', update);
+    pc.addEventListener('iceconnectionstatechange', update);
+    pc.addEventListener('connectionstatechange', update);
+    pc.addEventListener('track', function(event) {
+      if (event.track && event.track.kind === 'video') swSetDiag({ videoTrack: true });
+    });
+    setInterval(function() {
+      if (!pc.getStats) return;
+      pc.getStats().then(function(stats) {
+        var selectedPair = null;
+        stats.forEach(function(report) {
+          if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated) {
+            selectedPair = report;
+          }
+          if (!selectedPair && report.type === 'transport' && report.selectedCandidatePairId) {
+            selectedPair = stats.get(report.selectedCandidatePairId);
+          }
+        });
+        if (!selectedPair) return;
+        var local = stats.get(selectedPair.localCandidateId);
+        var remote = stats.get(selectedPair.remoteCandidateId);
+        var parts = [];
+        if (local) parts.push('local=' + (local.candidateType || '?'));
+        if (remote) parts.push('remote=' + (remote.candidateType || '?'));
+        if (parts.length) swSetDiag({ candidateType: parts.join(' ') });
+      }).catch(function() {});
+    }, 2500);
+    update();
+    return pc;
+  };
+  window.RTCPeerConnection.prototype = OrigPC.prototype;
+  if (window.webkitRTCPeerConnection) window.webkitRTCPeerConnection = window.RTCPeerConnection;
+})();
+
 (function() {
   var origLog = console.log;
   console.log = function() {
@@ -133,88 +229,74 @@ html,body{margin:0;padding:0;width:100%;height:100%;background:#0b1220;overflow:
 })();
 </script>
 
-<!-- player.js: UMD bundle with useUrlParams:true — reads all ?param= from URL -->
 <script defer src="/ue-assets/player.js"></script>
 </head>
 
 <body style="width:100%;height:100%">
-
-<!-- Status overlay: shown until video streams, then faded out -->
 <div id="sw-status-overlay">
   <div id="sw-spinner"></div>
-  <div id="sw-status-text">Connecting to UE Stream…</div>
-  <div id="sw-status-sub" id="sw-status-sub">Establishing WebRTC connection via Cirrus.</div>
+  <div id="sw-status-text">Connecting to UE Stream...</div>
+  <div id="sw-status-sub">Establishing WebRTC connection via Cirrus.</div>
 </div>
+<div id="sw-diagnostics"></div>
 
 <script>
-var _overlay   = null;
-var _hidden    = false;
+var _overlay = null;
+var _hidden = false;
 
 function swHideOverlay() {
   if (_hidden) return;
   _hidden = true;
   if (_overlay) _overlay.classList.add('hidden');
-  try { window.parent.postMessage({ type: 'sw-stream-connected' }, '*'); } catch {}
+  try { window.parent.postMessage({ type: 'sw-stream-connected' }, '*'); } catch (e) {}
 }
 
-// Attach listeners to the video element — hide overlay on first frame
 function swAttachVideo(v) {
   if (v._swAttached) return;
   v._swAttached = true;
-
   var lastTime = -1;
   var keepaliveTimer = null;
-
   function onFrame() {
+    swSetDiag({ videoTrack: true });
     if (v.currentTime !== lastTime && v.currentTime > 0) {
       lastTime = v.currentTime;
       swHideOverlay();
-      // Keepalive to parent every 10s
       if (!keepaliveTimer) {
         keepaliveTimer = setInterval(function() {
-          try { window.parent.postMessage({ type: 'sw-keepalive' }, '*'); } catch {}
+          try { window.parent.postMessage({ type: 'sw-keepalive' }, '*'); } catch (e) {}
         }, 10000);
       }
     }
   }
-
-  // timeupdate fires whenever video time advances (works for WebRTC streams)
   v.addEventListener('timeupdate', onFrame);
-  // playing fires when autoplay/resume starts
-  v.addEventListener('playing', function() { if (!_hidden) swHideOverlay(); });
-  // Immediate check in case already playing
-  if (!v.paused && v.readyState >= 2 && v.currentTime > 0) swHideOverlay();
+  v.addEventListener('playing', onFrame);
+  if (!v.paused && v.readyState >= 2 && v.currentTime > 0) onFrame();
 }
 
-// Watch DOM for streamingVideo appearing (player.js creates it asynchronously)
 function swWatchForVideo() {
-  // Try immediately first
   var v = document.getElementById('streamingVideo');
   if (v) { swAttachVideo(v); return; }
-
-  // MutationObserver: fires whenever DOM changes
   var obs = new MutationObserver(function() {
-    var v = document.getElementById('streamingVideo');
-    if (!v) return;
+    var video = document.getElementById('streamingVideo');
+    if (!video) return;
     obs.disconnect();
-    swAttachVideo(v);
+    swAttachVideo(video);
   });
   obs.observe(document.body, { childList: true, subtree: true });
 }
 
-// Listen for parent frame messages
 window.addEventListener('message', function(e) {
   if (!e.data) return;
-  if (e.data.type === 'sw-focus-stream') { document.body.focus(); }
-  if (e.data.type === 'sw-reconnect') { location.reload(); }
+  if (e.data.type === 'sw-focus-stream') document.body.focus();
+  if (e.data.type === 'sw-reconnect') location.reload();
 });
 
 document.addEventListener('DOMContentLoaded', function() {
   _overlay = document.getElementById('sw-status-overlay');
+  swSetDiag({});
 });
 
 window.addEventListener('load', function() {
-  // Auto-click any Cirrus activation overlay (hidden via CSS but still functional)
   setTimeout(function() {
     var t = document.getElementById('playOverlay') ||
             document.getElementById('connectOverlay') ||
@@ -222,14 +304,12 @@ window.addEventListener('load', function() {
     t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   }, 1500);
 
-  // ResizeObserver: keep stream resolution matched to container
   setTimeout(function() {
     var c = document.getElementById('videoElementParent');
     if (c && window.ResizeObserver)
       new ResizeObserver(function() { window.dispatchEvent(new Event('resize')); }).observe(c);
   }, 2000);
 
-  // Start watching for the video element as soon as load fires
   swWatchForVideo();
 });
 </script>

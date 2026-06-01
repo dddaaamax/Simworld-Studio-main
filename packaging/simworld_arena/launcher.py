@@ -148,6 +148,50 @@ def wait_for_port(port, host="127.0.0.1", timeout=120):
     return False
 
 
+def is_port_open(port, host="127.0.0.1"):
+    """Return True when a local TCP port already has a listener."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(1)
+        s.connect((host, port))
+        s.close()
+        return True
+    except (ConnectionRefusedError, socket.timeout, OSError):
+        return False
+
+
+def env_flag(name, default=False):
+    """Read common truthy/falsey environment values."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def build_peer_connection_options():
+    """Build Cirrus WebRTC ICE config from TURN environment variables."""
+    turn_urls = [
+        item.strip()
+        for item in os.environ.get("SIMWORLD_TURN_URLS", "").split(",")
+        if item.strip()
+    ]
+    if not turn_urls:
+        return None
+
+    ice_server = {"urls": turn_urls}
+    username = os.environ.get("SIMWORLD_TURN_USERNAME", "").strip()
+    credential = os.environ.get("SIMWORLD_TURN_CREDENTIAL", "").strip()
+    if username:
+        ice_server["username"] = username
+    if credential:
+        ice_server["credential"] = credential
+
+    options = {"iceServers": [ice_server]}
+    if env_flag("SIMWORLD_FORCE_RELAY", default=False):
+        options["iceTransportPolicy"] = "relay"
+    return options
+
+
 def normalize_map_path(map_path: str) -> str:
     """Normalize UE map path to include .umap suffix when omitted."""
     if not map_path:
@@ -409,17 +453,17 @@ def start_server(args):
     cirrus_dir = binary_dir / "Engine" / "Plugins" / "Media" / "PixelStreaming" / "Resources" / "WebServers" / "SignallingWebServer"
     cirrus_js = cirrus_dir / "cirrus.js"
     cirrus_proc = None
+    force_fresh_cirrus = env_flag("SIMWORLD_FORCE_FRESH_CIRRUS", default=False)
 
     # Check if Cirrus is already running on the expected ports
-    cirrus_already_running = False
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(1)
-        s.connect(("127.0.0.1", args.cirrus_http_port))
-        s.close()
-        cirrus_already_running = True
-    except (ConnectionRefusedError, socket.timeout, OSError):
-        pass
+    cirrus_http_busy = is_port_open(args.cirrus_http_port)
+    cirrus_ws_busy = is_port_open(args.cirrus_ws_port)
+    cirrus_already_running = cirrus_http_busy and not force_fresh_cirrus
+    if force_fresh_cirrus and (cirrus_http_busy or cirrus_ws_busy):
+        print("  [!!] SIMWORLD_FORCE_FRESH_CIRRUS=1 but Cirrus ports are still occupied.")
+        print(f"       HTTP :{args.cirrus_http_port} busy={cirrus_http_busy}; WS :{args.cirrus_ws_port} busy={cirrus_ws_busy}")
+        print("       Stop stale UE/Cirrus processes or restart the Colab runtime before launching.")
+        sys.exit(1)
 
     if cirrus_already_running:
         print(f"  [OK] Cirrus already running (HTTP :{args.cirrus_http_port}, WS :{args.cirrus_ws_port})")
@@ -432,6 +476,15 @@ def start_server(args):
             "StreamerPort": args.cirrus_ws_port,
             "SFUPort": args.cirrus_sfu_port,
         }
+        peer_options = build_peer_connection_options()
+        if peer_options:
+            # UE 5.3 Cirrus builds differ on casing; write both for compatibility.
+            cirrus_config["peerConnectionOptions"] = peer_options
+            cirrus_config["PeerConnectionOptions"] = peer_options
+            policy = peer_options.get("iceTransportPolicy", "all")
+            print(f"  [OK] TURN relay config: {len(peer_options['iceServers'][0]['urls'])} URL(s), iceTransportPolicy={policy}")
+        elif env_flag("SIMWORLD_FORCE_RELAY", default=False):
+            print("  [!!] SIMWORLD_FORCE_RELAY=1 but SIMWORLD_TURN_URLS is empty; WebRTC media may not reach Colab.")
         cirrus_config_path = workspace / "cirrus-config.json"
         cirrus_config_path.write_text(json.dumps(cirrus_config, indent=2))
 
