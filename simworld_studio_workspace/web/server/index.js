@@ -9,10 +9,16 @@ You build city scenes in Unreal Engine 5 using MCP tools. The user sees a live v
 
 SimWorld assets are Blueprint actors. You MUST use spawn_blueprint_actor (NOT spawn_actor) for buildings, trees, vehicles, and props.
 
-### Buildings -- full catalog (BP_Building_01 through BP_Building_127, except 57 and 120)
+### Asset Content Drawer is authoritative
+- Before choosing scene assets, call list_assets({ visibility:"visible" }) or browse the Asset Content Drawer.
+- Only spawn assets where spawnable=true and visibleLikely=true.
+- Do NOT guess BP_Building_* numbers from assets_full.json. The static catalog is only a fallback and may include Blueprints that exist but have no visible mesh.
+- If the user asks for high-rise/tall buildings and no visible high-rise asset is available, say the current UE project does not include a visible high-rise asset and use the closest visible alternatives.
+
+### Buildings
 Full path: /Game/CityDatabase/blueprints/BP_Building_XX.BP_Building_XX_C
-- Use any available BP_Building_* from the full catalog. For downtown/high-rise scenes, prefer BP_Building_61 through BP_Building_127 or custom assets tagged tower/highrise/tall/downtown.
-- Example: discover_blueprints(tag="tall") then spawn_blueprint_actor(actor_name="Tower_1", blueprint_id="BP_Building_100", location=[0,0,0])
+- Use only buildings returned by list_assets({ category:"buildings", visibility:"visible" }).
+- In the Minimal project, BP_Building_01 through BP_Building_06 are the known visible building set unless the live Asset Content Drawer scan proves more are visible.
 
 ### Trees: BP_Tree1 through BP_Tree6
 ### Vehicles: BP_Scooter_01-04, BP_Cart, BP_Cart2
@@ -24,6 +30,8 @@ Full path: /Game/CityDatabase/blueprints/BP_Building_XX.BP_Building_XX_C
 
 ## UNITS & SPACING
 - UE uses centimeters: 1 m = 100 units
+- Default generation bounds are -25000..25000 cm on X/Y (500m x 500m). For larger scenes, set SIMWORLD_SCENE_HALF_EXTENT before starting Studio.
+- For city-scale requests, call setup_environment({ground_size:500}) or larger before spawning objects.
 - Small buildings: 1000-3000 tall, space 3000-5000 apart
 - Large buildings: 4000-8000 tall, space 6000-10000 apart
 
@@ -213,6 +221,87 @@ setInterval(_refreshPortCache,60000); // 15s — minimal interference with scene
 let _liveAssetTree = null;   // built from UE Python scan
 let _assetScanDone = false;
 
+const LIVE_ASSET_SCAN_FILE = path.join(__dirname, "asset_content_scan.json");
+const DEEP_ASSET_SCAN = process.env.SIMWORLD_DEEP_ASSET_SCAN === "1";
+
+function _assetCategoryFromPath(assetPath, assetType) {
+  const p = String(assetPath || "").toLowerCase();
+  if (assetType === "map") return "maps";
+  if (p.includes("/citydatabase/blueprints/bp_building_")) return "buildings";
+  if (p.includes("/tree") || p.includes("bp_tree")) return "trees";
+  if (p.includes("/vehicle") || p.includes("scooter") || p.includes("cart")) return "vehicles";
+  if (p.includes("/mesh") || assetType === "static_mesh") return "static_meshes";
+  if (p.includes("/material") || assetType === "material") return "materials";
+  if (p.includes("/texture") || assetType === "texture") return "textures";
+  if (assetType === "blueprint") return "blueprints";
+  return "assets";
+}
+
+function _knownVisibleBlueprint(assetPath, name) {
+  const n = String(name || "").toLowerCase();
+  const p = String(assetPath || "").toLowerCase();
+  return (
+    /^bp_building_0[1-6]$/.test(n) ||
+    /^bp_tree[1-6]$/.test(n) ||
+    p.includes("/traffic") ||
+    p.includes("scooter") ||
+    p.includes("cart") ||
+    p.includes("hydrant") ||
+    p.includes("trash") ||
+    p.includes("cone") ||
+    p.includes("table") ||
+    p.includes("chair") ||
+    p.includes("box")
+  );
+}
+
+function _decorateAssetMeta(meta) {
+  const p = String(meta?.path || meta?.fullPath || "");
+  const filename = p.split("/").pop() || "";
+  const name = meta?.name || filename.split(".")[0] || filename;
+  const rawType = String(meta?.assetType || meta?.type || "").toLowerCase();
+  const isMapAsset = /\/(Maps|Levels|Map)\//i.test(p);
+  const isBP = rawType.includes("blueprint") || filename.includes("_C") || /\/[Bb]lueprints?\//.test(p);
+  const isMesh = rawType.includes("staticmesh") || rawType === "static_mesh" || /\/[Mm]eshes?\//.test(p) || name.startsWith("SM_");
+  const isMaterial = rawType.includes("material");
+  const isTexture = rawType.includes("texture");
+  const type = isMapAsset ? "map" : isBP ? "blueprint" : isMesh ? "static_mesh" : isMaterial ? "material" : isTexture ? "texture" : "asset";
+  const hasStaticMeshDependency = !!meta?.hasStaticMeshDependency;
+  const hasVisibleComponent = !!meta?.hasVisibleComponent;
+  const knownVisible = type === "blueprint" && _knownVisibleBlueprint(p, name);
+  const spawnable = type === "static_mesh" || (type === "blueprint" && (hasStaticMeshDependency || hasVisibleComponent || knownVisible));
+  const visibleLikely = type === "static_mesh" || (type === "blueprint" && spawnable);
+  const reason =
+    type === "static_mesh" ? "StaticMesh asset can be spawned directly" :
+    type === "blueprint" && hasVisibleComponent ? "Blueprint default components include visible mesh geometry" :
+    type === "blueprint" && hasStaticMeshDependency ? "Blueprint has StaticMesh dependency" :
+    type === "blueprint" && knownVisible ? "Known SimWorld blueprint with included visible mesh" :
+    type === "blueprint" ? (DEEP_ASSET_SCAN ? "No StaticMesh dependency found in live UE scan" : "Not in the safe visible Blueprint set; enable SIMWORLD_DEEP_ASSET_SCAN=1 for dependency probing") :
+    type === "map" ? "Map asset is loadable but not spawnable" :
+    "Asset type is not directly spawnable";
+  return {
+    ...meta,
+    name,
+    fullPath: p,
+    path: p,
+    assetType: meta?.assetType || (type === "static_mesh" ? "StaticMesh" : type === "blueprint" ? "Blueprint" : type),
+    type,
+    category: meta?.category || _assetCategoryFromPath(p, type),
+    spawnTool: type === "blueprint" ? "spawn_blueprint_actor" : type === "static_mesh" ? "spawn_actor" : null,
+    spawnable,
+    visibleLikely,
+    reason,
+  };
+}
+
+function _writeLiveAssetScanCache(payload) {
+  try {
+    fs.writeFileSync(LIVE_ASSET_SCAN_FILE, JSON.stringify(payload, null, 2), "utf-8");
+  } catch (err) {
+    log.system("warn", `Could not write live asset scan cache: ${err.message}`);
+  }
+}
+
 async function _scanUeAssets() {
   if (_assetScanDone) return;
   _assetScanDone = true; // prevent re-entry; reset on failure
@@ -240,10 +329,45 @@ roots = [
   '/Game/HwaseongHaenggung/',
 ]
 result = []
+def package_path(asset_path):
+    s = str(asset_path)
+    return s.split('.')[0] if '.' in s.split('/')[-1] else s
+
+def inspect_asset(asset_path):
+    s = str(asset_path)
+    name = s.split('/')[-1].split('.')[0]
+    info = {
+        'path': s,
+        'name': name,
+        'assetType': '',
+        'hasStaticMeshDependency': False,
+        'hasVisibleComponent': False,
+        'dependencies': []
+    }
+    try:
+        if s.endswith('/') or '.' not in s.split('/')[-1]:
+            info['assetType'] = 'Folder'
+            return info
+        lower = s.lower()
+        if '/blueprint' in lower or name.startswith('BP_'):
+            info['assetType'] = 'Blueprint'
+        elif '/mesh' in lower or name.startswith('SM_'):
+            info['assetType'] = 'StaticMesh'
+        elif '/material' in lower or name.startswith('M_') or name.startswith('MI_'):
+            info['assetType'] = 'Material'
+        elif '/texture' in lower or name.startswith('T_'):
+            info['assetType'] = 'Texture'
+        else:
+            info['assetType'] = 'Asset'
+    except Exception as e:
+        info['error'] = str(e)
+    return info
+
 for root in roots:
     try:
         paths = list(unreal.EditorAssetLibrary.list_assets(root, recursive=True, include_folder=True))
-        result.extend(paths)
+        for p in paths:
+            result.append(inspect_asset(p))
     except Exception as e:
         pass
 # Use clear delimiters so we can extract JSON even if other output is present
@@ -275,8 +399,9 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
     const start = logText.indexOf('SWASSET_BEGIN');
     const end   = logText.indexOf('SWASSET_END');
     if (start === -1 || end === -1) throw new Error('Missing SWASSET delimiters. LogText: ' + logText.slice(0,300));
-    const paths = JSON.parse(logText.slice(start + 'SWASSET_BEGIN'.length, end));
-    log.system('info', `Received ${paths.length} paths from UE`);
+    const scannedItems = JSON.parse(logText.slice(start + 'SWASSET_BEGIN'.length, end));
+    const items = scannedItems.map((item) => typeof item === "string" ? _decorateAssetMeta({ path: item }) : _decorateAssetMeta(item));
+    log.system('info', `Received ${items.length} assets from UE`);
 
     // Build nested tree from paths
     // Folders end with '/' or match /Game/PackName/SubDir pattern without a '.' in last segment
@@ -304,7 +429,9 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
     const isMap = (p) => /\/(Maps|Levels|Map)\//i.test(p);
 
     let totalAssets = 0;
-    for (const p of paths) {
+    const flatAssets = [];
+    for (const item of items) {
+      const p = item.fullPath || item.path;
       if (!p.startsWith('/Game/')) continue;
       if (isFolder(p)) {
         // Always register the folder node so the tree has full depth
@@ -317,14 +444,10 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
         const parts = p.split('/');
         const filename = parts.pop();
         const dir = parts.join('/') + '/';
-        const name = filename.split('.')[0];
         const dirNode = getOrCreateDir(dir);
-        const isBP   = filename.includes('_C') || p.includes('/blueprints/') || p.includes('/Blueprints/');
-        const isMesh = p.includes('/meshes/') || p.includes('/Meshes/') || name.startsWith('SM_');
-        const type = isBP ? 'blueprint' : isMesh ? 'static_mesh' : 'asset';
-        const spawnTool = isBP ? 'spawn_blueprint_actor' : isMesh ? 'spawn_actor' : null;
-        dirNode.assets.push({ name, fullPath:p, type, spawnTool,
-          icon: isBP ? '🏗️' : isMesh ? '📦' : '🔷' });
+        const asset = { ...item, dir };
+        flatAssets.push(asset);
+        dirNode.assets.push(asset);
       }
     }
 
@@ -335,6 +458,7 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
     };
     sortNode(root);
     _liveAssetTree = { tree: root, totalAssets, scannedAt: Date.now(), source:'ue-python' };
+    _writeLiveAssetScanCache({ source: "ue-python", scannedAt: _liveAssetTree.scannedAt, totalAssets, assets: flatAssets });
     log.system('info', `Asset tree built: ${totalAssets} assets, ${dirs.size} dirs`);
   } catch(e) {
     _assetScanDone = false; // allow retry
@@ -342,13 +466,9 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
   }
 }
 
-// Trigger scan once when UE is reachable — check every 5s until done
-const _assetScanInterval = setInterval(() => {
-  if (_cachedUeConn && !_assetScanDone) {
-    clearInterval(_assetScanInterval);
-    setTimeout(_scanUeAssets, 2000); // 2s grace for UE Python to be ready
-  }
-}, 5000);
+// UE asset scan is intentionally manual. Auto-scanning immediately after UE
+// connects can destabilize UE 5.3 projects while Blueprints are still loading.
+// Use POST /api/asset-tree/refresh after the editor is fully open.
 
 // Auto-discover player-controlled agents via vget /objects
 // Patterns: actual agent pawns only — excludes cameras, controllers, HUDs, spectators
@@ -767,11 +887,11 @@ const _assetTree = (() => {
 
   for (const asset of _allAssets) {
     const dir = getOrCreateDir(asset.dir);
-    dir.assets.push({
+    dir.assets.push(_decorateAssetMeta({
       name: asset.name, fullPath: asset.fullPath, type: asset.type,
       category: asset.category, spawnTool: asset.spawnTool, icon: asset.icon || '📦',
       agentType: asset.agentType, description: asset.description, biome: asset.biome,
-    });
+    }));
   }
 
   // Sort children alphabetically
@@ -826,18 +946,47 @@ app.get('/api/asset-ls', async (req, res) => {
 
   // Root: scan /Game/ non-recursively to discover what actually exists in this project.
   // Subdir: scan recursively so nested folders can be inferred from deeper asset paths.
+const scanHelper = `
+def package_path(asset_path):
+    s = str(asset_path)
+    return s.split('.')[0] if '.' in s.split('/')[-1] else s
+def inspect_asset(asset_path):
+    s = str(asset_path)
+    name = s.split('/')[-1].split('.')[0]
+    info = {'path': s, 'name': name, 'assetType': '', 'hasStaticMeshDependency': False, 'hasVisibleComponent': False}
+    try:
+        if s.endswith('/') or '.' not in s.split('/')[-1]:
+            info['assetType'] = 'Folder'
+            return info
+        lower = s.lower()
+        if '/blueprint' in lower or name.startswith('BP_'):
+            info['assetType'] = 'Blueprint'
+        elif '/mesh' in lower or name.startswith('SM_'):
+            info['assetType'] = 'StaticMesh'
+        elif '/material' in lower or name.startswith('M_') or name.startswith('MI_'):
+            info['assetType'] = 'Material'
+        elif '/texture' in lower or name.startswith('T_'):
+            info['assetType'] = 'Texture'
+        else:
+            info['assetType'] = 'Asset'
+    except Exception as e:
+        info['error'] = str(e)
+    return info
+`;
   const py = browsePath === '/Game/'
     ? `import unreal, json
+${scanHelper}
 items = []
 try:
-    items = list(unreal.EditorAssetLibrary.list_assets('/Game/', recursive=False, include_folder=True))
+    items = [inspect_asset(p) for p in unreal.EditorAssetLibrary.list_assets('/Game/', recursive=False, include_folder=True)]
 except Exception:
     pass
 print('SWASSET_BEGIN' + json.dumps(items) + 'SWASSET_END')`.trim()
     : `import unreal, json
+${scanHelper}
 items = []
 try:
-    items = list(unreal.EditorAssetLibrary.list_assets(${JSON.stringify(browsePath)}, recursive=True, include_folder=True))
+    items = [inspect_asset(p) for p in unreal.EditorAssetLibrary.list_assets(${JSON.stringify(browsePath)}, recursive=True, include_folder=True)]
 except Exception:
     pass
 print('SWASSET_BEGIN' + json.dumps(items) + 'SWASSET_END')`.trim();
@@ -865,12 +1014,14 @@ print('SWASSET_BEGIN' + json.dumps(items) + 'SWASSET_END')`.trim();
     const si = logText.indexOf('SWASSET_BEGIN');
     const ei = logText.indexOf('SWASSET_END');
     if (si === -1 || ei === -1) throw new Error('no SWASSET delimiters in logs');
-    const paths = JSON.parse(logText.slice(si + 'SWASSET_BEGIN'.length, ei));
+    const scannedItems = JSON.parse(logText.slice(si + 'SWASSET_BEGIN'.length, ei));
+    const items = scannedItems.map((item) => typeof item === "string" ? _decorateAssetMeta({ path: item }) : _decorateAssetMeta(item));
 
     const seenDirs = new Set();
     const dirs = [], assets = [];
 
-    for (const p of paths) {
+    for (const item of items) {
+      const p = item.fullPath || item.path;
       if (!p.startsWith('/Game/')) continue;
       const isFolder = p.endsWith('/') || !p.split('/').pop().includes('.');
       if (isFolder) {
@@ -888,12 +1039,7 @@ print('SWASSET_BEGIN' + json.dumps(items) + 'SWASSET_END')`.trim();
           if (seg && !seenDirs.has(seg)) { seenDirs.add(seg); dirs.push({ name: seg, path: browsePath + seg + '/' }); }
           continue;
         }
-        const name = filename.split('.')[0];
-        const isBP   = filename.includes('_C') || /\/[Bb]lueprints?\//.test(p);
-        const isMesh = /\/[Mm]eshes?\//.test(p) || name.startsWith('SM_');
-        const isMapAsset = /\/(Maps|Levels|Map)\//i.test(p);
-        const type = isBP ? 'blueprint' : isMesh ? 'static_mesh' : isMapAsset ? 'map' : 'asset';
-        assets.push({ name, fullPath: p, type });
+        assets.push({ ...item, dir: fileDir });
       }
     }
 

@@ -984,7 +984,7 @@ const STATIC_MCP_TOOL_DEFS = [
           type: "array",
           items: { type: "number" },
           description:
-            "[x, y, z] in UE units (cm). 1m=100 units. Ground is 200m x 200m centered at origin, so keep X and Y between -9500 and 9500. Values outside this range will be clamped to stay on the ground.",
+            "[x, y, z] in UE units (cm). 1m=100 units. Default scene bounds are X/Y -25000 to 25000 unless SIMWORLD_SCENE_HALF_EXTENT is configured larger. Values outside this range will be clamped.",
         },
         rotation: { type: "array", items: { type: "number" }, description: "[pitch, yaw, roll] in degrees" },
         scale: { type: "array", items: { type: "number" }, description: "[x, y, z] scale multipliers, default [1,1,1]" },
@@ -1021,10 +1021,10 @@ const STATIC_MCP_TOOL_DEFS = [
   { id: "set_actor_transform", name: "set_actor_transform", mcpName: "set_actor_transform", enabled: true, description: "Move, rotate, or scale an existing actor.", paramsSchema: { type: "object", properties: { name: { type: "string", description: "Actor name" }, location: { type: "array", items: { type: "number" }, description: "[x, y, z]" }, rotation: { type: "array", items: { type: "number" }, description: "[pitch, yaw, roll]" }, scale: { type: "array", items: { type: "number" }, description: "[x, y, z]" } }, required: ["name"] } },
   { id: "take_screenshot", name: "take_screenshot", mcpName: "take_screenshot", enabled: true, description: "Capture a screenshot of the current UE viewport and save it as PNG.", paramsSchema: { type: "object", properties: { filename: { type: "string", description: "Output filename (optional, auto-generated if omitted)" } } } },
   { id: "execute_python_script", name: "execute_python_script", mcpName: "execute_python_script", enabled: true, description: "Execute arbitrary Unreal Engine Python script. Use for advanced operations not covered by other tools.", paramsSchema: { type: "object", properties: { script: { type: "string", description: "Python code to execute in UE" } }, required: ["script"] } },
-  { id: "list_assets", name: "list_assets", mcpName: "list_assets", enabled: true, description: "List available SimWorld assets from the unified built-in/custom catalog.", paramsSchema: { type: "object", properties: { category: { type: "string", description: "Optional category filter" }, query: { type: "string", description: "Optional text search" }, tag: { type: "string", description: "Optional tag filter" } } } },
+  { id: "list_assets", name: "list_assets", mcpName: "list_assets", enabled: true, description: "List available SimWorld assets from the live Asset Content Drawer. For scene generation use visibility='visible' so only spawnable visible assets are returned.", paramsSchema: { type: "object", properties: { category: { type: "string", description: "Optional category filter" }, query: { type: "string", description: "Optional text search" }, tag: { type: "string", description: "Optional tag filter" }, visibility: { type: "string", enum: ["visible", "all"], description: "Use 'visible' for generation-safe assets." } } } },
   { id: "discover_blueprints", name: "discover_blueprints", mcpName: "discover_blueprints", enabled: true, description: "Discover spawnable Blueprint assets from the catalog and UE asset registry.", paramsSchema: { type: "object", properties: { root_paths: { type: "array", items: { type: "string" }, description: "UE content roots to scan" }, category: { type: "string" }, tag: { type: "string" }, query: { type: "string" } } } },
   { id: "inspect_asset", name: "inspect_asset", mcpName: "inspect_asset", enabled: true, description: "Inspect a Blueprint asset path and report whether it exists and appears spawnable.", paramsSchema: { type: "object", properties: { path: { type: "string" }, spawn_probe: { type: "boolean" } }, required: ["path"] } },
-  { id: "setup_environment", name: "setup_environment", mcpName: "setup_environment", enabled: true, description: "CALL THIS FIRST before spawning any objects! Sets up the scene environment: directional light (sun), sky atmosphere, sky light, fog, ground plane, and increases view distance. Without this, the scene will be black/empty.", paramsSchema: { type: "object", properties: { ground_size: { type: "number", description: "Ground plane scale (default 200 = 20km x 20km). Use 100 for small scenes, 300 for large cities." }, time_of_day: { type: "string", description: "'morning', 'noon', 'afternoon' (default), 'sunset', or 'night'" } } } },
+  { id: "setup_environment", name: "setup_environment", mcpName: "setup_environment", enabled: true, description: "CALL THIS FIRST before spawning any objects! Sets up the scene environment: directional light (sun), sky atmosphere, sky light, fog, ground plane, and increases view distance. Without this, the scene will be black/empty.", paramsSchema: { type: "object", properties: { ground_size: { type: "number", description: "Ground plane scale. Use 200 for small scenes, 500 for city blocks, 1000 for larger layouts." }, time_of_day: { type: "string", description: "'morning', 'noon', 'afternoon' (default), 'sunset', or 'night'" } } } },
   { id: "verify_scene", name: "verify_scene", mcpName: "verify_scene", enabled: true, description: "Call a verifier AI to analyze the current scene. Takes a screenshot, gets all actors, then evaluates if placement is correct and matches the original request. Returns structured feedback with status (PASS/NEEDS_IMPROVEMENT/FAIL), issues found, and actionable suggestions. Use this after placing objects to check quality before finishing.", paramsSchema: { type: "object", properties: { original_request: { type: "string", description: "The original scene generation request to verify against (e.g. 'a suburban street with 3 houses and 2 trees')" }, focus_areas: { type: "string", description: "Optional: specific aspects to focus on (e.g. 'check building spacing', 'verify tree placement')" } }, required: [] } },
 ].sort((a, b) => a.id.localeCompare(b.id));
 
@@ -5763,7 +5763,7 @@ function AssetBrowser({ onInsert }) {
         .then(d => { if (d.error) console.warn('load-map:', d.error); })
         .catch(() => {})
         .finally(() => setLoadingMap(null));
-    } else if (a.type === 'blueprint' || a.type === 'static_mesh') {
+    } else if ((a.type === 'blueprint' || a.type === 'static_mesh') && a.spawnable !== false && a.visibleLikely !== false) {
       // Insert into Coding Agent context
       onInsert?.(a.fullPath);
     }
@@ -5881,13 +5881,20 @@ function AssetBrowser({ onInsert }) {
         {pageAssets.length > 0 && (
           <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(110px,1fr))", gap:5 }}>
             {pageAssets.map((a, i) => {
-              const isActionable = a.type === 'map' || a.type === 'blueprint' || a.type === 'static_mesh';
+              const isSpawnAsset = a.type === 'blueprint' || a.type === 'static_mesh';
+              const isSpawnable = isSpawnAsset && a.spawnable !== false && a.visibleLikely !== false;
+              const isActionable = a.type === 'map' || isSpawnable;
               const isLoading    = loadingMap === a.fullPath;
+              const title = a.type === 'map'
+                ? 'Double-click to open map in UE'
+                : isSpawnable
+                  ? 'Double-click to add spawn command to chat'
+                  : isSpawnAsset
+                    ? `Cannot spawn: ${a.reason || 'asset is not marked visible by the live UE scan'}`
+                    : a.fullPath;
               return (
                 <div key={`${a.fullPath}-${i}`}
-                  title={isActionable
-                    ? (a.type === 'map' ? 'Double-click to open map in UE' : 'Double-click to add to context')
-                    : a.fullPath}
+                  title={title}
                   onDoubleClick={() => handleDblClick(a)}
                   style={{ padding:"8px 6px", borderRadius:8, border:"1px solid var(--line)",
                     background: isLoading ? "var(--blue-soft)" : "var(--panel)",
@@ -5907,6 +5914,18 @@ function AssetBrowser({ onInsert }) {
                     fontWeight:600, fontSize:12 }}>
                     {a.name.replace(/^BP_/, "").replace(/_/g, " ")}
                   </div>
+                  {isSpawnAsset && (
+                    <div style={{
+                      marginTop:4,
+                      fontSize:10,
+                      color:isSpawnable ? "var(--green)" : "var(--ink-3)",
+                      overflow:"hidden",
+                      textOverflow:"ellipsis",
+                      whiteSpace:"nowrap"
+                    }}>
+                      {isSpawnable ? "Visible" : "Not spawnable"}
+                    </div>
+                  )}
                 </div>
               );
             })}

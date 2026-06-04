@@ -43,27 +43,8 @@ $env:CIRRUS_WS_PORT    = if ($env:CIRRUS_WS_PORT)    { $env:CIRRUS_WS_PORT }    
 $env:LOG_LEVEL         = if ($env:LOG_LEVEL)         { $env:LOG_LEVEL }         else { "info" }
 $env:NODE_ENV          = if ($Dev)                   { "development" }          else { "production" }
 
-# LLM provider auto-selection to avoid accidental Claude fallback when claude CLI is not installed.
-if (-not $env:SIMWORLD_LLM_PROVIDER) {
-    if ($env:DASHSCOPE_API_KEY -or $env:QWEN_API_KEY) {
-        $env:SIMWORLD_LLM_PROVIDER = "qwen"
-    } elseif ($env:DEEPSEEK_API_KEY) {
-        $env:SIMWORLD_LLM_PROVIDER = "deepseek"
-    } elseif ($env:SIMWORLD_LLM_API_KEY -or $env:LLM_API_KEY -or $env:OPENAI_API_KEY) {
-        $env:SIMWORLD_LLM_PROVIDER = "openai"
-    } else {
-        $env:SIMWORLD_LLM_PROVIDER = "deepseek"
-    }
-}
-
-if (-not $env:SIMWORLD_LLM_MODEL) {
-    $providerLower = [string]$env:SIMWORLD_LLM_PROVIDER
-    switch ($providerLower.ToLower()) {
-        "deepseek" { $env:SIMWORLD_LLM_MODEL = if ($env:DEEPSEEK_MODEL) { $env:DEEPSEEK_MODEL } else { "deepseek-chat" } }
-        "qwen"     { $env:SIMWORLD_LLM_MODEL = if ($env:QWEN_MODEL) { $env:QWEN_MODEL } elseif ($env:DASHSCOPE_MODEL) { $env:DASHSCOPE_MODEL } else { "qwen-plus" } }
-        "openai"   { $env:SIMWORLD_LLM_MODEL = if ($env:OPENAI_MODEL) { $env:OPENAI_MODEL } else { "gpt-4o-mini" } }
-    }
-}
+# LLM provider/model are intentionally not defaulted here.
+# Configure them in .env.local/.env or in the PowerShell session before launch.
 
 Write-Host "Config:" -ForegroundColor Yellow
 Write-Host "  Server port  : $($env:PORT)"

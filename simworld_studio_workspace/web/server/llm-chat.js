@@ -5,6 +5,11 @@ const path = require("path");
 const { spawn } = require("child_process");
 
 const DEFAULTS = {
+  custom: {
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    apiKeyEnv: "SIMWORLD_LLM_API_KEY",
+  },
   deepseek: {
     baseUrl: "https://api.deepseek.com",
     model: "deepseek-chat",
@@ -20,6 +25,31 @@ const DEFAULTS = {
     model: "gpt-4o-mini",
     apiKeyEnv: "OPENAI_API_KEY",
   },
+  openrouter: {
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "openai/gpt-4o-mini",
+    apiKeyEnv: "OPENROUTER_API_KEY",
+  },
+  siliconflow: {
+    baseUrl: "https://api.siliconflow.cn/v1",
+    model: "Qwen/Qwen2.5-72B-Instruct",
+    apiKeyEnv: "SILICONFLOW_API_KEY",
+  },
+  moonshot: {
+    baseUrl: "https://api.moonshot.cn/v1",
+    model: "moonshot-v1-8k",
+    apiKeyEnv: "MOONSHOT_API_KEY",
+  },
+  zhipu: {
+    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    model: "glm-4-flash",
+    apiKeyEnv: "ZHIPU_API_KEY",
+  },
+  volcengine: {
+    baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
+    model: "doubao-1-5-pro-32k-250115",
+    apiKeyEnv: "ARK_API_KEY",
+  },
 };
 
 const SESSION_MESSAGES = new Map();
@@ -28,9 +58,14 @@ const MAX_TOOL_RESULT_CHARS = 20000;
 
 function normalizeProvider(raw) {
   const provider = String(raw || "").trim().toLowerCase();
+  if (provider === "gpt" || provider === "chatgpt" || provider === "openai-gpt") return "openai";
   if (provider === "anthropic" || provider === "claude-code") return "claude";
   if (provider === "dashscope" || provider === "aliyun" || provider === "qianwen") return "qwen";
-  if (provider === "custom") return "openai";
+  if (provider === "silicon" || provider === "silicon-flow") return "siliconflow";
+  if (provider === "open-router") return "openrouter";
+  if (provider === "kimi") return "moonshot";
+  if (provider === "bigmodel" || provider === "glm") return "zhipu";
+  if (provider === "ark" || provider === "doubao" || provider === "volc") return "volcengine";
   return provider;
 }
 
@@ -68,11 +103,18 @@ function resolveLlmProvider(env = process.env) {
     defaults.model
   );
 
+  const providerApiKey = defaults.apiKeyEnv ? env[defaults.apiKeyEnv] : "";
   const apiKey = String(
     env.SIMWORLD_LLM_API_KEY ||
     env.LLM_API_KEY ||
     (provider === "deepseek" ? env.DEEPSEEK_API_KEY : "") ||
     (provider === "qwen" ? (env.DASHSCOPE_API_KEY || env.QWEN_API_KEY) : "") ||
+    (provider === "openrouter" ? env.OPENROUTER_API_KEY : "") ||
+    (provider === "siliconflow" ? env.SILICONFLOW_API_KEY : "") ||
+    (provider === "moonshot" ? env.MOONSHOT_API_KEY : "") ||
+    (provider === "zhipu" ? env.ZHIPU_API_KEY : "") ||
+    (provider === "volcengine" ? env.ARK_API_KEY : "") ||
+    providerApiKey ||
     env.OPENAI_API_KEY ||
     ""
   );
@@ -96,7 +138,8 @@ async function postChatCompletion(config, payload) {
     throw new Error(
       `Missing API key for provider '${config.provider}'. Set SIMWORLD_LLM_API_KEY, ` +
       (config.provider === "deepseek" ? "DEEPSEEK_API_KEY" :
-        config.provider === "qwen" ? "DASHSCOPE_API_KEY or QWEN_API_KEY" : "OPENAI_API_KEY") +
+        config.provider === "qwen" ? "DASHSCOPE_API_KEY or QWEN_API_KEY" :
+        DEFAULTS[config.provider]?.apiKeyEnv || "OPENAI_API_KEY") +
       "."
     );
   }
