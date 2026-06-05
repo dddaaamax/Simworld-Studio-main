@@ -8,6 +8,411 @@
       "description": "Example custom high-rise tower entry. Replace this path with a real Blueprint asset after importing it into UE.",
       "spawnTool": "spawn_blueprint_actor",
       "enabled": false
+    },
+    {
+      "id": "SM_Chair",
+      "path": "/Game/StarterContent/Props/SM_Chair.SM_Chair",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "chair"],
+      "description": "StarterContent chair static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Couch",
+      "path": "/Game/StarterContent/Props/SM_Couch.SM_Couch",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "couch"],
+      "description": "StarterContent couch static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_TableRound",
+      "path": "/Game/StarterContent/Props/SM_TableRound.SM_TableRound",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "table"],
+      "description": "StarterContent round table static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Shelf",
+      "path": "/Game/StarterContent/Props/SM_Shelf.SM_Shelf",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "shelf"],
+      "description": "StarterContent shelf static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Rock",
+      "path": "/Game/StarterContent/Props/SM_Rock.SM_Rock",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "rock"],
+      "description": "StarterContent rock static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Statue",
+      "path": "/Game/StarterContent/Props/SM_Statue.SM_Statue",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "statue"],
+      "description": "StarterContent statue static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Bush",
+      "path": "/Game/StarterContent/Props/SM_Bush.SM_Bush",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "bush"],
+      "description": "StarterContent bush static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Stairs",
+      "path": "/Game/StarterContent/Props/SM_Stairs.SM_Stairs",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "stairs"],
+      "description": "StarterContent stairs static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Lamp_Ceiling",
+      "path": "/Game/StarterContent/Props/SM_Lamp_Ceiling.SM_Lamp_Ceiling",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "lamp", "ceiling"],
+      "description": "StarterContent ceiling lamp static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Lamp_Wall",
+      "path": "/Game/StarterContent/Props/SM_Lamp_Wall.SM_Lamp_Wall",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "lamp", "wall"],
+      "description": "StarterContent wall lamp static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_Door",
+      "path": "/Game/StarterContent/Props/SM_Door.SM_Door",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "door"],
+      "description": "StarterContent door static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_DoorFrame",
+      "path": "/Game/StarterContent/Props/SM_DoorFrame.SM_DoorFrame",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "doorframe"],
+      "description": "StarterContent door frame static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_WindowFrame",
+      "path": "/Game/StarterContent/Props/SM_WindowFrame.SM_WindowFrame",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "window"],
+      "description": "StarterContent window frame static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_GlassWindow",
+      "path": "/Game/StarterContent/Props/SM_GlassWindow.SM_GlassWindow",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "window", "glass"],
+      "description": "StarterContent glass window static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_PillarFrame",
+      "path": "/Game/StarterContent/Props/SM_PillarFrame.SM_PillarFrame",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "pillar"],
+      "description": "StarterContent pillar frame static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_PillarFrame300",
+      "path": "/Game/StarterContent/Props/SM_PillarFrame300.SM_PillarFrame300",
+      "category": "static_meshes",
+      "tags": ["startercontent", "prop", "pillar"],
+      "description": "StarterContent tall pillar frame static mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Cube",
+      "path": "/Game/StarterContent/Shapes/Shape_Cube.Shape_Cube",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "primitive"],
+      "description": "StarterContent cube shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Plane",
+      "path": "/Game/StarterContent/Shapes/Shape_Plane.Shape_Plane",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "primitive"],
+      "description": "StarterContent plane shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Sphere",
+      "path": "/Game/StarterContent/Shapes/Shape_Sphere.Shape_Sphere",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "primitive"],
+      "description": "StarterContent sphere shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Cylinder",
+      "path": "/Game/StarterContent/Shapes/Shape_Cylinder.Shape_Cylinder",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "primitive"],
+      "description": "StarterContent cylinder shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Cone",
+      "path": "/Game/StarterContent/Shapes/Shape_Cone.Shape_Cone",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "primitive"],
+      "description": "StarterContent cone shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Tube",
+      "path": "/Game/StarterContent/Shapes/Shape_Tube.Shape_Tube",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "tube"],
+      "description": "StarterContent tube shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Pipe",
+      "path": "/Game/StarterContent/Shapes/Shape_Pipe.Shape_Pipe",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "pipe"],
+      "description": "StarterContent straight pipe shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Pipe_90",
+      "path": "/Game/StarterContent/Shapes/Shape_Pipe_90.Shape_Pipe_90",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "pipe"],
+      "description": "StarterContent 90-degree pipe shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Pipe_180",
+      "path": "/Game/StarterContent/Shapes/Shape_Pipe_180.Shape_Pipe_180",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "pipe"],
+      "description": "StarterContent 180-degree pipe shape.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Wedge_A",
+      "path": "/Game/StarterContent/Shapes/Shape_Wedge_A.Shape_Wedge_A",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "wedge"],
+      "description": "StarterContent wedge shape A.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Shape_Wedge_B",
+      "path": "/Game/StarterContent/Shapes/Shape_Wedge_B.Shape_Wedge_B",
+      "category": "static_meshes",
+      "tags": ["startercontent", "shape", "wedge"],
+      "description": "StarterContent wedge shape B.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Floor_400x400",
+      "path": "/Game/StarterContent/Architecture/Floor_400x400.Floor_400x400",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "floor"],
+      "description": "StarterContent 400x400 floor mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_400x200",
+      "path": "/Game/StarterContent/Architecture/Wall_400x200.Wall_400x200",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall"],
+      "description": "StarterContent 400x200 wall mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_400x300",
+      "path": "/Game/StarterContent/Architecture/Wall_400x300.Wall_400x300",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall"],
+      "description": "StarterContent 400x300 wall mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_400x400",
+      "path": "/Game/StarterContent/Architecture/Wall_400x400.Wall_400x400",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall"],
+      "description": "StarterContent 400x400 wall mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_500x500",
+      "path": "/Game/StarterContent/Architecture/Wall_500x500.Wall_500x500",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall"],
+      "description": "StarterContent 500x500 wall mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_Door_400x300",
+      "path": "/Game/StarterContent/Architecture/Wall_Door_400x300.Wall_Door_400x300",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall", "door"],
+      "description": "StarterContent door wall 400x300 mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_Door_400x400",
+      "path": "/Game/StarterContent/Architecture/Wall_Door_400x400.Wall_Door_400x400",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall", "door"],
+      "description": "StarterContent door wall 400x400 mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_Window_400x300",
+      "path": "/Game/StarterContent/Architecture/Wall_Window_400x300.Wall_Window_400x300",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall", "window"],
+      "description": "StarterContent window wall 400x300 mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Wall_Window_400x400",
+      "path": "/Game/StarterContent/Architecture/Wall_Window_400x400.Wall_Window_400x400",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "wall", "window"],
+      "description": "StarterContent window wall 400x400 mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Pillar_50x500",
+      "path": "/Game/StarterContent/Architecture/Pillar_50x500.Pillar_50x500",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "pillar"],
+      "description": "StarterContent pillar mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "SM_AssetPlatform",
+      "path": "/Game/StarterContent/Architecture/SM_AssetPlatform.SM_AssetPlatform",
+      "category": "static_meshes",
+      "tags": ["startercontent", "architecture", "platform"],
+      "description": "StarterContent asset platform mesh.",
+      "spawnTool": "spawn_actor",
+      "enabled": true
+    },
+    {
+      "id": "Blueprint_CeilingLight",
+      "path": "/Game/StarterContent/Blueprints/Blueprint_CeilingLight.Blueprint_CeilingLight_C",
+      "category": "custom",
+      "tags": ["startercontent", "blueprint", "light", "ceiling"],
+      "description": "StarterContent ceiling light blueprint.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": true
+    },
+    {
+      "id": "Blueprint_WallSconce",
+      "path": "/Game/StarterContent/Blueprints/Blueprint_WallSconce.Blueprint_WallSconce_C",
+      "category": "custom",
+      "tags": ["startercontent", "blueprint", "light", "wall"],
+      "description": "StarterContent wall sconce blueprint.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": true
+    },
+    {
+      "id": "Blueprint_Effect_Fire",
+      "path": "/Game/StarterContent/Blueprints/Blueprint_Effect_Fire.Blueprint_Effect_Fire_C",
+      "category": "custom",
+      "tags": ["startercontent", "blueprint", "fx", "fire"],
+      "description": "StarterContent fire effect blueprint.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": true
+    },
+    {
+      "id": "Blueprint_Effect_Smoke",
+      "path": "/Game/StarterContent/Blueprints/Blueprint_Effect_Smoke.Blueprint_Effect_Smoke_C",
+      "category": "custom",
+      "tags": ["startercontent", "blueprint", "fx", "smoke"],
+      "description": "StarterContent smoke effect blueprint.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": true
+    },
+    {
+      "id": "Blueprint_Effect_Sparks",
+      "path": "/Game/StarterContent/Blueprints/Blueprint_Effect_Sparks.Blueprint_Effect_Sparks_C",
+      "category": "custom",
+      "tags": ["startercontent", "blueprint", "fx", "sparks"],
+      "description": "StarterContent sparks effect blueprint.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": true
+    },
+    {
+      "id": "Blueprint_Effect_Steam",
+      "path": "/Game/StarterContent/Blueprints/Blueprint_Effect_Steam.Blueprint_Effect_Steam_C",
+      "category": "custom",
+      "tags": ["startercontent", "blueprint", "fx", "steam"],
+      "description": "StarterContent steam effect blueprint.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": true
+    },
+    {
+      "id": "Blueprint_Effect_Explosion",
+      "path": "/Game/StarterContent/Blueprints/Blueprint_Effect_Explosion.Blueprint_Effect_Explosion_C",
+      "category": "custom",
+      "tags": ["startercontent", "blueprint", "fx", "explosion"],
+      "description": "StarterContent explosion effect blueprint.",
+      "spawnTool": "spawn_blueprint_actor",
+      "enabled": true
     }
   ]
 }
