@@ -838,13 +838,461 @@ function RoundInspectorPanel({ sessionId }) {
 }
 
 // ── Library page (Skills + Tools + Assets) ───────────────────────────────────
+const EMPTY_ASSET_FORM = {
+  id: "",
+  path: "",
+  type: "blueprint",
+  category: "custom",
+  tags: "",
+  description: "",
+  spawnTool: "spawn_blueprint_actor",
+  enabled: true,
+};
+
+const EMPTY_IMPORT_FORM = {
+  sourceDir: "",
+  targetName: "",
+  category: "custom",
+  tags: "imported,blueprint",
+  enabled: false,
+  overwrite: false,
+  confirm: false,
+};
+
+function normalizeAssetFormForApi(form) {
+  return {
+    ...form,
+    tags: String(form.tags || "")
+      .split(",")
+      .map(tag => tag.trim())
+      .filter(Boolean),
+  };
+}
+
+function tagsToString(tags) {
+  return Array.isArray(tags) ? tags.join(",") : String(tags || "");
+}
+
+function validationBadgeVariant(status) {
+  if (status === "pass") return "green";
+  if (status === "fail") return "red";
+  if (status === "unknown") return "orange";
+  return "muted";
+}
+
+function isDirectSpawnableAsset(asset) {
+  return !!asset?.spawnTool && (asset?.type === "blueprint" || asset?.type === "static_mesh");
+}
+
+function AssetRegistryPage() {
+  const [registry, setRegistry] = React.useState({ assets: [], counts: {} });
+  const [loading, setLoading] = React.useState(true);
+  const [busy, setBusy] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [query, setQuery] = React.useState("");
+  const [sourceFilter, setSourceFilter] = React.useState("all");
+  const [validationFilter, setValidationFilter] = React.useState("all");
+  const [categoryFilter, setCategoryFilter] = React.useState("all");
+  const [modal, setModal] = React.useState(null);
+  const [assetForm, setAssetForm] = React.useState(EMPTY_ASSET_FORM);
+  const [importForm, setImportForm] = React.useState(EMPTY_IMPORT_FORM);
+
+  async function loadRegistry() {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await fetchAssetRegistry();
+      if (data?.error) throw new Error(data.error);
+      setRegistry(data);
+    } catch (err) {
+      setError(err.message || "Failed to load asset registry");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  React.useEffect(() => {
+    loadRegistry();
+  }, []);
+
+  const assets = Array.isArray(registry.assets) ? registry.assets : [];
+  const categories = Array.from(new Set(assets.map(a => a.category).filter(Boolean))).sort();
+  const normalizedQuery = query.trim().toLowerCase();
+  const visibleAssets = assets.filter(asset => {
+    const validationStatus = asset.validation?.status || "unknown";
+    const haystack = [
+      asset.id,
+      asset.name,
+      asset.path,
+      asset.category,
+      asset.description,
+      asset.spawnTool,
+      asset.source,
+      ...(asset.tags || []),
+    ].join(" ").toLowerCase();
+    return (
+      (!normalizedQuery || haystack.includes(normalizedQuery)) &&
+      (sourceFilter === "all" || asset.source === sourceFilter) &&
+      (validationFilter === "all" || validationStatus === validationFilter) &&
+      (categoryFilter === "all" || asset.category === categoryFilter)
+    );
+  });
+
+  function openRegisterModal() {
+    setAssetForm(EMPTY_ASSET_FORM);
+    setModal({ type: "asset", mode: "register" });
+  }
+
+  function openEditModal(asset) {
+    setAssetForm({
+      id: asset.id || asset.name || "",
+      path: asset.path || "",
+      type: asset.type || "blueprint",
+      category: asset.category || "custom",
+      tags: tagsToString(asset.tags),
+      description: asset.description || "",
+      spawnTool: asset.spawnTool || (asset.type === "static_mesh" ? "spawn_actor" : "spawn_blueprint_actor"),
+      enabled: asset.enabled !== false,
+      assetKey: asset.assetKey,
+    });
+    setModal({ type: "asset", mode: "edit", assetKey: asset.assetKey });
+  }
+
+  function openImportModal() {
+    setImportForm(EMPTY_IMPORT_FORM);
+    setModal({ type: "import" });
+  }
+
+  async function handleSubmitAsset(event) {
+    event.preventDefault();
+    setBusy("asset");
+    setError("");
+    try {
+      const payload = normalizeAssetFormForApi(assetForm);
+      const data = modal?.mode === "edit"
+        ? await updateAssetEntry(modal.assetKey || assetForm.assetKey, payload)
+        : await registerAssetEntry(payload);
+      if (data?.error) throw new Error(data.error);
+      setModal(null);
+      await loadRegistry();
+    } catch (err) {
+      setError(err.message || "Failed to save asset");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleImportFolder(event) {
+    event.preventDefault();
+    setBusy("import");
+    setError("");
+    try {
+      const data = await importAssetFolder(normalizeAssetFormForApi(importForm));
+      if (data?.error) throw new Error(data.error);
+      setModal(null);
+      await loadRegistry();
+    } catch (err) {
+      setError(err.message || "Failed to import folder");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runAssetAction(label, fn) {
+    setBusy(label);
+    setError("");
+    try {
+      const data = await fn();
+      if (data?.error) throw new Error(data.error);
+      await loadRegistry();
+    } catch (err) {
+      setError(err.message || "Asset action failed");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const helpText = {
+    id: "AI 可引用的短名字，例如 BP_FireDemon。",
+    path: "UE 蓝图类路径，例如 /Game/Classic_Shooter/Characters/Zombie/BP_Zombie.BP_Zombie_C。",
+    category: "资产类别，例如 buildings、characters、weapons、props、custom。",
+    tags: "中文/英文关键词，用英文逗号分隔，例如 enemy,zombie,怪物。",
+    description: "一句话说明资产用途，帮助 AI 判断何时使用。",
+    spawnTool: "蓝图默认 spawn_blueprint_actor，静态网格默认 spawn_actor。",
+    enabled: "只有启用并验证通过的资产会出现在 AI 可用列表中。",
+  };
+
+  return (
+    <div style={{ height: "100%", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
+      <PageHeader
+        icon={ICONS.cube(22)}
+        title="Assets"
+        subtitle="注册、验证和管理 AI 对话可使用的 UE 蓝图与网格资产"
+        action={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <Btn variant="ghost" size="sm" disabled={!!busy || loading} onClick={() => runAssetAction("auto-validate", () => validateAllAssetEntries({ scope: "enabled", spawnProbe: false }))}>
+              {ICONS.scan(13)} Auto Validate
+            </Btn>
+            <Btn variant="ghost" size="sm" disabled={!!busy || loading} onClick={() => runAssetAction("sync", syncAssetRegistry)}>
+              {ICONS.refresh(13)} Sync
+            </Btn>
+            <Btn variant="ghost" size="sm" disabled={!!busy || loading} onClick={() => runAssetAction("sync-auto", () => syncAssetRegistry({ autoValidate: true, scope: "enabled", spawnProbe: false }))}>
+              {ICONS.zap(13)} Sync + Validate
+            </Btn>
+            <Btn variant="ghost" size="sm" disabled={!!busy} onClick={openImportModal}>
+              {ICONS.folder(13)} Import Folder
+            </Btn>
+            <Btn variant="primary" size="sm" disabled={!!busy} onClick={openRegisterModal}>
+              {ICONS.plus(13)} Register Asset
+            </Btn>
+          </div>
+        }
+      />
+
+      <div style={{ padding: 16, borderBottom: "1px solid var(--line)", background: "var(--panel)", display: "grid", gridTemplateColumns: "minmax(220px, 1fr) 150px 150px 180px auto", gap: 10, alignItems: "center" }}>
+        <Field label="Search">
+          <input
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            placeholder="Search ID, path, tag, description"
+            style={inputSx}
+          />
+        </Field>
+        <Field label="Source">
+          <select value={sourceFilter} onChange={event => setSourceFilter(event.target.value)} style={{ ...inputSx, cursor: "pointer" }}>
+            <option value="all">All sources</option>
+            <option value="builtin">builtin</option>
+            <option value="custom">custom</option>
+            <option value="live">live</option>
+          </select>
+        </Field>
+        <Field label="Validation">
+          <select value={validationFilter} onChange={event => setValidationFilter(event.target.value)} style={{ ...inputSx, cursor: "pointer" }}>
+            <option value="all">All status</option>
+            <option value="pass">pass</option>
+            <option value="unknown">unknown</option>
+            <option value="fail">fail</option>
+          </select>
+        </Field>
+        <Field label="Category">
+          <select value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} style={{ ...inputSx, cursor: "pointer" }}>
+            <option value="all">All categories</option>
+            {categories.map(category => <option key={category} value={category}>{category}</option>)}
+          </select>
+        </Field>
+        <div style={{ alignSelf: "end", display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+          <Badge variant="green">AI visible {registry.counts?.aiVisible || 0}</Badge>
+          <Badge variant="blue">Shown {visibleAssets.length}</Badge>
+          <Badge variant="muted">Total {assets.length}</Badge>
+        </div>
+      </div>
+
+      {error && (
+        <div style={{ margin: "12px 16px 0", padding: "10px 12px", border: "1px solid rgba(255,95,99,0.3)", color: "var(--red)", background: "rgba(255,95,99,0.1)", borderRadius: 8, fontSize: 12 }}>
+          {error}
+        </div>
+      )}
+
+      <div style={{ flex: 1, overflow: "auto", padding: 16 }}>
+        <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", fontSize: 12 }}>
+          <thead style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--panel-3)" }}>
+            <tr>
+              {["ID", "Type", "Category", "Path", "Tags", "Source", "Enabled", "Validation", "Spawn Tool", "Actions"].map(header => (
+                <th key={header} style={{ textAlign: "left", padding: "9px 10px", color: "var(--ink-3)", borderBottom: "1px solid var(--line)", whiteSpace: "nowrap", fontWeight: 700 }}>
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {loading && (
+              <tr>
+                <td colSpan={10} style={{ padding: 24, color: "var(--ink-3)", textAlign: "center" }}>Loading asset registry...</td>
+              </tr>
+            )}
+            {!loading && visibleAssets.length === 0 && (
+              <tr>
+                <td colSpan={10} style={{ padding: 24, color: "var(--ink-3)", textAlign: "center" }}>No assets match the current filters.</td>
+              </tr>
+            )}
+            {!loading && visibleAssets.map(asset => {
+              const validation = asset.validation || {};
+              const isEnabled = asset.enabled !== false && !asset.hidden;
+              const canUse = asset.aiVisible || asset.visibleToAi;
+              const canValidate = isDirectSpawnableAsset(asset);
+              return (
+                <tr key={asset.assetKey || asset.path || asset.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                  <td style={{ padding: 10, color: "var(--ink)", fontWeight: 700, whiteSpace: "nowrap" }}>
+                    {asset.id || asset.name}
+                    {canUse && <Badge variant="green" style={{ marginLeft: 6 }}>AI</Badge>}
+                  </td>
+                  <td style={{ padding: 10, color: "var(--ink-2)", whiteSpace: "nowrap" }}>{asset.type || "asset"}</td>
+                  <td style={{ padding: 10, color: "var(--ink-2)", whiteSpace: "nowrap" }}>{asset.category || "custom"}</td>
+                  <td style={{ padding: 10, color: "var(--ink-2)", minWidth: 280, maxWidth: 520 }}>
+                    <code style={{ whiteSpace: "normal", wordBreak: "break-all", color: "var(--ink-2)" }}>{asset.path}</code>
+                  </td>
+                  <td style={{ padding: 10, minWidth: 150 }}>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+                      {(asset.tags || []).slice(0, 5).map(tag => <TagChip key={tag} tag={tag} />)}
+                      {(asset.tags || []).length > 5 && <Badge variant="muted">+{asset.tags.length - 5}</Badge>}
+                    </div>
+                  </td>
+                  <td style={{ padding: 10, whiteSpace: "nowrap" }}><SourceBadge source={asset.source || "custom"} /></td>
+                  <td style={{ padding: 10, whiteSpace: "nowrap" }}><StatusBadge enabled={isEnabled} /></td>
+                  <td style={{ padding: 10, whiteSpace: "nowrap" }}>
+                    <Badge variant={validationBadgeVariant(validation.status)}>{validation.status || "unknown"}</Badge>
+                  </td>
+                  <td style={{ padding: 10, color: "var(--ink-2)", whiteSpace: "nowrap" }}>{asset.spawnTool || "none"}</td>
+                  <td style={{ padding: 10 }}>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <Btn size="xs" variant="ghost" disabled={!!busy || !canValidate} onClick={() => runAssetAction(`validate-${asset.assetKey}`, () => validateAssetEntry(asset.assetKey, { spawnProbe: false }))}>{canValidate ? "Validate" : "Skip"}</Btn>
+                      <Btn size="xs" variant="ghost" disabled={!!busy} onClick={() => openEditModal(asset)}>Edit</Btn>
+                      <Btn
+                        size="xs"
+                        variant={isEnabled ? "disable" : "enable"}
+                        disabled={!!busy}
+                        onClick={() => runAssetAction(`toggle-${asset.assetKey}`, () => updateAssetEntry(asset.assetKey, { enabled: !isEnabled }))}
+                      >
+                        {isEnabled ? "Disable" : "Enable"}
+                      </Btn>
+                      <Btn size="xs" variant="danger" disabled={!!busy} onClick={() => runAssetAction(`delete-${asset.assetKey}`, () => deleteAssetEntry(asset.assetKey))}>Hide</Btn>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {modal?.type === "asset" && (
+        <ModalOverlay onClose={() => setModal(null)} maxWidth={820}>
+          <ModalHeader
+            title={modal.mode === "edit" ? "Edit Asset" : "Register UE Asset"}
+            subtitle="注册 UE 中已经存在的蓝图或静态网格；验证通过后才会进入 AI 可用列表"
+            onClose={() => setModal(null)}
+          />
+          <form onSubmit={handleSubmitAsset} style={{ overflow: "auto" }}>
+            <div style={{ padding: 20, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+              <Field label="ID">
+                <input required value={assetForm.id} onChange={event => setAssetForm({ ...assetForm, id: event.target.value })} style={inputSx} />
+                <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>{helpText.id}</div>
+              </Field>
+              <Field label="Type">
+                <select value={assetForm.type} onChange={event => {
+                  const type = event.target.value;
+                  setAssetForm({
+                    ...assetForm,
+                    type,
+                    spawnTool: type === "static_mesh" ? "spawn_actor" : "spawn_blueprint_actor",
+                  });
+                }} style={{ ...inputSx, cursor: "pointer" }}>
+                  <option value="blueprint">blueprint</option>
+                  <option value="static_mesh">static_mesh</option>
+                </select>
+              </Field>
+              <Field label="Path">
+                <input required value={assetForm.path} onChange={event => setAssetForm({ ...assetForm, path: event.target.value })} style={inputSx} />
+                <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>{helpText.path}</div>
+              </Field>
+              <Field label="Category">
+                <input value={assetForm.category} onChange={event => setAssetForm({ ...assetForm, category: event.target.value })} style={inputSx} />
+                <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>{helpText.category}</div>
+              </Field>
+              <Field label="Tags">
+                <input value={assetForm.tags} onChange={event => setAssetForm({ ...assetForm, tags: event.target.value })} style={inputSx} />
+                <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>{helpText.tags}</div>
+              </Field>
+              <Field label="Spawn Tool">
+                <select value={assetForm.spawnTool} onChange={event => setAssetForm({ ...assetForm, spawnTool: event.target.value })} style={{ ...inputSx, cursor: "pointer" }}>
+                  <option value="spawn_blueprint_actor">spawn_blueprint_actor</option>
+                  <option value="spawn_actor">spawn_actor</option>
+                </select>
+                <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>{helpText.spawnTool}</div>
+              </Field>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <Field label="Description">
+                  <textarea value={assetForm.description} onChange={event => setAssetForm({ ...assetForm, description: event.target.value })} rows={3} style={{ ...inputSx, resize: "vertical" }} />
+                  <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>{helpText.description}</div>
+                </Field>
+              </div>
+              <label style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "flex-start", color: "var(--ink-2)", fontSize: 12 }}>
+                <input type="checkbox" checked={assetForm.enabled} onChange={event => setAssetForm({ ...assetForm, enabled: event.target.checked })} />
+                <span>
+                  Enabled
+                  <div style={{ color: "var(--ink-3)", marginTop: 3 }}>{helpText.enabled}</div>
+                </span>
+              </label>
+            </div>
+            <ModalFooter>
+              <Btn variant="cancel" type="button" onClick={() => setModal(null)}>Cancel</Btn>
+              <Btn variant="primary" type="submit" disabled={busy === "asset"}>{busy === "asset" ? "Saving..." : "Save Asset"}</Btn>
+            </ModalFooter>
+          </form>
+        </ModalOverlay>
+      )}
+
+      {modal?.type === "import" && (
+        <ModalOverlay onClose={() => setModal(null)} maxWidth={820}>
+          <ModalHeader
+            title="Import UE Asset Folder"
+            subtitle="只复制 UE 已生成的资产文件夹，并注册其中 BP_ 或 Blueprint_ 开头的蓝图"
+            onClose={() => setModal(null)}
+          />
+          <form onSubmit={handleImportFolder} style={{ overflow: "auto" }}>
+            <div style={{ padding: 20, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <Field label="Source Folder">
+                  <input required value={importForm.sourceDir} onChange={event => setImportForm({ ...importForm, sourceDir: event.target.value })} placeholder="D:\\Downloads\\Classic Shooter\\Content\\ClassicShooter" style={inputSx} />
+                  <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>外部 UE 资产文件夹路径；不会把 FBX/PNG 自动转换为 UE 资产。</div>
+                </Field>
+              </div>
+              <Field label="Target Name">
+                <input value={importForm.targetName} onChange={event => setImportForm({ ...importForm, targetName: event.target.value })} placeholder="ClassicShooter" style={inputSx} />
+                <div style={{ fontSize: 11, color: "var(--ink-3)", marginTop: 4 }}>会导入到当前工程 Content/CustomAssets/&lt;Target Name&gt;。</div>
+              </Field>
+              <Field label="Category">
+                <input value={importForm.category} onChange={event => setImportForm({ ...importForm, category: event.target.value })} style={inputSx} />
+              </Field>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <Field label="Tags">
+                  <input value={importForm.tags} onChange={event => setImportForm({ ...importForm, tags: event.target.value })} style={inputSx} />
+                </Field>
+              </div>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--ink-2)", fontSize: 12 }}>
+                <input type="checkbox" checked={importForm.enabled} onChange={event => setImportForm({ ...importForm, enabled: event.target.checked })} />
+                Enable after import
+              </label>
+              <label style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--ink-2)", fontSize: 12 }}>
+                <input type="checkbox" checked={importForm.overwrite} onChange={event => setImportForm({ ...importForm, overwrite: event.target.checked })} />
+                Overwrite existing target
+              </label>
+              <label style={{ gridColumn: "1 / -1", display: "flex", gap: 8, alignItems: "flex-start", color: "var(--ink-2)", fontSize: 12, padding: 12, border: "1px solid var(--line)", borderRadius: 8, background: "var(--panel-2)" }}>
+                <input type="checkbox" checked={importForm.confirm} onChange={event => setImportForm({ ...importForm, confirm: event.target.checked })} />
+                <span>
+                  I confirm this write operation
+                  <div style={{ color: "var(--ink-3)", marginTop: 3 }}>后端会强制校验目标路径只能落在当前 UE 工程的 Content/CustomAssets/ 下。</div>
+                </span>
+              </label>
+            </div>
+            <ModalFooter>
+              <Btn variant="cancel" type="button" onClick={() => setModal(null)}>Cancel</Btn>
+              <Btn variant="primary" type="submit" disabled={busy === "import" || !importForm.confirm}>{busy === "import" ? "Importing..." : "Import Folder"}</Btn>
+            </ModalFooter>
+          </form>
+        </ModalOverlay>
+      )}
+    </div>
+  );
+}
+
 function LibraryPage({ newlyAddedSkillIds, onMarkSkillSeen, newlyAddedToolIds, onMarkToolSeen }) {
   const [tab, setTab] = React.useState("skills");
   return (
     <div style={{ height:"100%", display:"flex", flexDirection:"column" }}>
       <div style={{ padding:"10px 20px", borderBottom:"1px solid var(--line)", display:"flex", alignItems:"center", gap:8, background:"var(--panel)" }}>
         <span style={{ fontSize:14, fontWeight:700, color:"var(--ink)", marginRight:8 }}>Library</span>
-        {[["skills","Skills",ICONS.book],["tools","Tools",ICONS.wrench],["arena","Arena",ICONS.swords]].map(([id,label,icon])=>(
+        {[["skills","Skills",ICONS.book],["tools","Tools",ICONS.wrench],["assets","Assets",ICONS.cube],["arena","Arena",ICONS.swords]].map(([id,label,icon])=>(
           <button key={id} className={`sw-tab-btn${tab===id?" active":""}`} onClick={()=>setTab(id)}>
             <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}>{icon(13)} {label}</span>
           </button>
@@ -853,6 +1301,7 @@ function LibraryPage({ newlyAddedSkillIds, onMarkSkillSeen, newlyAddedToolIds, o
       <div style={{ flex:1, overflow:"hidden" }}>
         {tab==="skills" && <SkillsPage newlyAddedSkillIds={newlyAddedSkillIds} onMarkSkillSeen={onMarkSkillSeen} />}
         {tab==="tools"  && <ToolsPage  newlyAddedToolIds={newlyAddedToolIds}   onMarkToolSeen={onMarkToolSeen}  />}
+        {tab==="assets" && <AssetRegistryPage />}
         {tab==="arena"  && <ArenaPage />}
       </div>
     </div>
@@ -1092,6 +1541,78 @@ async function deleteScene(id) {
 
 async function fetchAssets() {
   return (await fetch(`${API_BASE}/assets`)).json();
+}
+
+async function fetchAssetRegistry() {
+  return (await fetch(`${API_BASE}/asset-registry`)).json();
+}
+
+async function registerAssetEntry(asset) {
+  return (
+    await fetch(`${API_BASE}/asset-registry/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(asset),
+    })
+  ).json();
+}
+
+async function importAssetFolder(payload) {
+  return (
+    await fetch(`${API_BASE}/asset-registry/import-folder`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  ).json();
+}
+
+async function updateAssetEntry(assetKey, patch) {
+  return (
+    await fetch(`${API_BASE}/asset-registry/${encodeURIComponent(assetKey)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    })
+  ).json();
+}
+
+async function deleteAssetEntry(assetKey) {
+  return (
+    await fetch(`${API_BASE}/asset-registry/${encodeURIComponent(assetKey)}`, {
+      method: "DELETE",
+    })
+  ).json();
+}
+
+async function validateAssetEntry(assetKey, spawnProbe = true) {
+  return (
+    await fetch(`${API_BASE}/asset-registry/${encodeURIComponent(assetKey)}/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spawnProbe }),
+    })
+  ).json();
+}
+
+async function validateAllAssetEntries(options = {}) {
+  return (
+    await fetch(`${API_BASE}/asset-registry/validate-all`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    })
+  ).json();
+}
+
+async function syncAssetRegistry(options = {}) {
+  return (
+    await fetch(`${API_BASE}/asset-registry/sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    })
+  ).json();
 }
 
 async function sendChat(message, sessionId, onEvent, signal, options) {

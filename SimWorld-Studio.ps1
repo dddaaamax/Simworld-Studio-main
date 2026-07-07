@@ -269,6 +269,7 @@ $webJob = Start-Job -Name "server" -ScriptBlock {
     CIRRUS_HTTP_PORT    = "$CirrusHttpPort"
     CIRRUS_WS_PORT      = "$CirrusWsPort"
     PIXEL_STREAMING_URL = "http://127.0.0.1:$CirrusHttpPort"
+    SIMWORLD_UE_PROJECT = "$UeProject"
     NODE_ENV            = "production"
 }
 

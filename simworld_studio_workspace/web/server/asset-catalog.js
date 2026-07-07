@@ -21,7 +21,31 @@ function assetNameFromPath(assetPath) {
   return file.split(".")[0] || file;
 }
 
+function normalizeAssetPathForKey(assetPath) {
+  return String(assetPath || "").trim().replace(/\\/g, "/");
+}
+
+function assetKeyFromPath(assetPath) {
+  const value = normalizeAssetPathForKey(assetPath);
+  return Buffer.from(value.toLowerCase(), "utf-8")
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function readAssetOverrides(serverDir = __dirname) {
+  const overridesFile = process.env.SIMWORLD_ASSET_OVERRIDES_FILE || "asset_overrides.json";
+  const overridesPath = path.resolve(serverDir, overridesFile);
+  const raw = readJsonSafe(overridesPath, { overrides: {} });
+  return {
+    path: overridesPath,
+    overrides: raw && typeof raw.overrides === "object" && !Array.isArray(raw.overrides) ? raw.overrides : {},
+  };
+}
+
 function inferType(category, assetPath, spawnTool) {
+  if (category === "allow_ai_packs") return "pack_root";
   if (spawnTool === "spawn_actor" || category === "static_meshes") return "static_mesh";
   if (category === "maps" || /\/(Maps|Levels|Map)\//i.test(assetPath || "")) return "map";
   if (category === "agents") return "agent";
@@ -29,15 +53,15 @@ function inferType(category, assetPath, spawnTool) {
   return "asset";
 }
 
-function normalizeCustomAssets(raw) {
+function normalizeCustomAssets(raw, options = {}) {
   const entries = Array.isArray(raw) ? raw : Array.isArray(raw?.assets) ? raw.assets : [];
   return entries
-    .filter((item) => item && item.enabled !== false && item.path)
+    .filter((item) => item && (options.includeDisabled || item.enabled !== false) && item.path)
     .map((item) => {
       const category = item.category || "custom";
       const spawnTool =
         item.spawnTool ||
-        (category === "static_meshes" ? "spawn_actor" : category === "maps" ? null : "spawn_blueprint_actor");
+        (category === "static_meshes" ? "spawn_actor" : (category === "maps" || category === "allow_ai_packs") ? null : "spawn_blueprint_actor");
       return {
         id: item.id || assetNameFromPath(item.path),
         path: item.path,
@@ -46,6 +70,8 @@ function normalizeCustomAssets(raw) {
         description: item.description || "",
         spawnTool,
         type: item.type || inferType(category, item.path, spawnTool),
+        enabled: item.enabled !== false,
+        validation: item.validation,
         source: "custom",
       };
     });
@@ -58,7 +84,10 @@ function loadUnifiedAssetCatalog(options = {}) {
   const builtinPath = path.resolve(serverDir, builtinFile);
   const customPath = path.resolve(serverDir, customFile);
   const catalog = clone(readJsonSafe(builtinPath, {}));
-  const customAssets = normalizeCustomAssets(readJsonSafe(customPath, { assets: [] }));
+  const customAssets = normalizeCustomAssets(readJsonSafe(customPath, { assets: [] }), {
+    includeDisabled: !!options.includeDisabledCustomAssets,
+  });
+  const assetOverrides = readAssetOverrides(serverDir);
 
   for (const asset of customAssets) {
     if (!catalog[asset.category]) catalog[asset.category] = { description: "Custom assets", items: [] };
@@ -67,7 +96,8 @@ function loadUnifiedAssetCatalog(options = {}) {
   }
 
   catalog._customAssets = customAssets;
-  catalog._sources = { builtinPath, customPath };
+  catalog._assetOverrides = assetOverrides.overrides;
+  catalog._sources = { builtinPath, customPath, overridesPath: assetOverrides.path };
   return catalog;
 }
 
@@ -77,7 +107,7 @@ function catalogItemToAsset(item, category, defaults = {}) {
   const spawnTool =
     typeof item === "string"
       ? defaults.spawnTool
-      : item.spawnTool || defaults.spawnTool || (category === "static_meshes" ? "spawn_actor" : "spawn_blueprint_actor");
+      : item.spawnTool || defaults.spawnTool || (category === "static_meshes" ? "spawn_actor" : category === "allow_ai_packs" ? null : "spawn_blueprint_actor");
   return {
     id,
     name: id,
@@ -88,8 +118,50 @@ function catalogItemToAsset(item, category, defaults = {}) {
     description: typeof item === "string" ? "" : item.description || "",
     spawnTool,
     type: typeof item === "string" ? defaults.type || inferType(category, pathValue, spawnTool) : item.type || defaults.type || inferType(category, pathValue, spawnTool),
+    enabled: typeof item === "string" ? true : item.enabled !== false,
+    validation: typeof item === "string" ? null : item.validation || null,
     source: typeof item === "string" ? defaults.source || "builtin" : item.source || defaults.source || "builtin",
   };
+}
+
+function defaultValidationForAsset(asset) {
+  if (asset?.validation?.status) return asset.validation;
+  return {
+    status: "pass",
+    source: asset?.source === "custom" ? "custom-registration" : "catalog-default",
+    message: asset?.source === "custom"
+      ? "Enabled custom catalog entry; validate again after changing the UE asset."
+      : "Built-in catalog entry.",
+  };
+}
+
+function applyAssetOverridesToAsset(asset, overrides = {}) {
+  const assetKey = asset.assetKey || assetKeyFromPath(asset.fullPath || asset.path);
+  const override = overrides?.[assetKey] || {};
+  const validation = override.validation || defaultValidationForAsset(asset);
+  const enabled = override.enabled !== undefined ? override.enabled !== false : asset.enabled !== false;
+  const hidden = override.hidden === true;
+  return {
+    ...asset,
+    ...(["id", "name", "category", "description", "spawnTool", "type"].reduce((acc, key) => {
+      if (override[key] !== undefined) acc[key] = override[key];
+      return acc;
+    }, {})),
+    tags: Array.isArray(override.tags) ? override.tags : asset.tags || [],
+    assetKey,
+    enabled,
+    hidden,
+    validation,
+    visibleToAi: enabled && !hidden && validation?.status === "pass",
+  };
+}
+
+function applyAssetOverrides(assets, overrides = {}, options = {}) {
+  return (assets || [])
+    .map((asset) => applyAssetOverridesToAsset(asset, overrides))
+    .filter((asset) => options.includeHidden || !asset.hidden)
+    .filter((asset) => options.includeDisabled || asset.enabled !== false)
+    .filter((asset) => options.includeUnvalidated || asset.validation?.status === "pass");
 }
 
 function listCategoryAssets(catalog, category) {
@@ -116,13 +188,15 @@ function listCategoryAssets(catalog, category) {
   if (Array.isArray(node.items)) {
     const defaults = category === "static_meshes"
       ? { type: "static_mesh", spawnTool: "spawn_actor" }
-      : { type: "blueprint", spawnTool: "spawn_blueprint_actor" };
+      : category === "allow_ai_packs"
+        ? { type: "pack_root", spawnTool: null }
+        : { type: "blueprint", spawnTool: "spawn_blueprint_actor" };
     for (const item of node.items) out.push(catalogItemToAsset(item, category, defaults));
   }
   return out;
 }
 
-function flattenAssetCatalog(catalog) {
+function flattenAssetCatalog(catalog, options = {}) {
   const out = [];
   const categories = Object.keys(catalog || {}).filter((key) => !key.startsWith("_"));
   for (const category of categories) {
@@ -174,7 +248,11 @@ function flattenAssetCatalog(catalog) {
       });
     }
   }
-  return out;
+  return applyAssetOverrides(out, catalog?._assetOverrides || {}, {
+    includeHidden: !!options.includeHidden,
+    includeDisabled: !!options.includeDisabled,
+    includeUnvalidated: !!options.includeUnvalidated,
+  });
 }
 
 function findCatalogAsset(catalog, query) {
@@ -191,6 +269,9 @@ function findCatalogAsset(catalog, query) {
 }
 
 module.exports = {
+  applyAssetOverrides,
+  applyAssetOverridesToAsset,
+  assetKeyFromPath,
   assetNameFromPath,
   catalogItemToAsset,
   findCatalogAsset,
@@ -198,4 +279,5 @@ module.exports = {
   listCategoryAssets,
   loadUnifiedAssetCatalog,
   normalizeCustomAssets,
+  readAssetOverrides,
 };

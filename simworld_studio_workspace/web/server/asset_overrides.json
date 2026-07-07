@@ -1,0 +1,74 @@
+{
+  "overrides": {
+    "L2dhbWUvY2hpbmVzZXdhdGVydG93bi8": {
+      "validation": {
+        "status": "fail",
+        "source": "ue",
+        "checkedAt": 1780651264166,
+        "message": "Asset path does not exist in UE.",
+        "details": {
+          "exists": false,
+          "typeOk": false,
+          "spawned": false,
+          "bounds": null,
+          "warnings": [],
+          "message": "Asset path does not exist in UE."
+        }
+      },
+      "updatedAt": 1780651264167
+    },
+    "L2dhbWUvbGlnaHRob3VzZV9pc2xhbmQv": {
+      "validation": {
+        "status": "fail",
+        "source": "ue",
+        "checkedAt": 1780651268503,
+        "message": "Asset path does not exist in UE.",
+        "details": {
+          "exists": false,
+          "typeOk": false,
+          "spawned": false,
+          "bounds": null,
+          "warnings": [],
+          "message": "Asset path does not exist in UE."
+        }
+      },
+      "updatedAt": 1780651268503
+    },
+    "L2dhbWUvc3RhcnRlcmNvbnRlbnQvYmx1ZXByaW50cy9ibHVlcHJpbnRfd2FsbHNjb25jZS5ibHVlcHJpbnRfd2FsbHNjb25jZV9j": {
+      "validation": {
+        "status": "unknown",
+        "source": "ue",
+        "checkedAt": 1780652073265,
+        "message": "UE is not connected; validation can run after the editor is ready."
+      },
+      "updatedAt": 1780652073265
+    },
+    "L2dhbWUvc3RhcnRlcmNvbnRlbnQvYmx1ZXByaW50cy9ibHVlcHJpbnRfZWZmZWN0X3N0ZWFtLmJsdWVwcmludF9lZmZlY3Rfc3RlYW1fYw": {
+      "validation": {
+        "status": "unknown",
+        "source": "ue",
+        "checkedAt": 1780652073257,
+        "message": "UE is not connected; validation can run after the editor is ready."
+      },
+      "updatedAt": 1780652073258
+    },
+    "L2dhbWUvY2l0eWRhdGFiYXNlL2JsdWVwcmludHMvYnBfYnVpbGRpbmdfMDEuYnBfYnVpbGRpbmdfMDFfYw": {
+      "validation": {
+        "status": "unknown",
+        "source": "ue",
+        "checkedAt": 1780652073277,
+        "message": "UE is not connected; validation can run after the editor is ready."
+      },
+      "updatedAt": 1780652073277
+    },
+    "L2dhbWUvY2l0eWRhdGFiYXNlL2JsdWVwcmludHMvYnBfdGFibGUyLmJwX3RhYmxlMl9j": {
+      "validation": {
+        "status": "unknown",
+        "source": "ue",
+        "checkedAt": 1780652073284,
+        "message": "UE is not connected; validation can run after the editor is ready."
+      },
+      "updatedAt": 1780652073286
+    }
+  }
+}

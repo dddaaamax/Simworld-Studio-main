@@ -6,6 +6,29 @@ All requests/responses are JSON unless noted.
 
 ---
 
+## API Entry
+
+```
+GET /api
+-> {
+    name: "SimWorld Studio API",
+    version: string,
+    baseUrl: string,
+    groups: Record<string, string>,
+    endpoints: [{ method, path, group, description }],
+    planned: [{ method, path, group, description }]
+  }
+
+GET /api/openapi
+-> OpenAPI 3.0.3 JSON document generated from the API catalog.
+```
+
+`/api` is the canonical discovery endpoint for clients. It groups the existing
+system, realtime, scene, asset, skill, tool, UE, and arena routes, and also
+lists planned Task Generation, Training, and Co-evolution routes.
+
+---
+
 ## Health
 
 ```
@@ -122,6 +145,84 @@ GET /api/assets?path=/&q=&category=&page=0&limit=30
 The asset catalog merges built-in `assets_full.json` entries with enabled entries
 from `server/custom_assets.json`. UE dynamic folder browsing uses the same
 endpoint by passing a `/Game/...` path.
+
+### Asset Registry
+
+```
+GET /api/asset-registry
+→ {
+    assets: AssetRegistryRow[],
+    counts: {
+      total: number,
+      aiVisible: number,
+      builtin: number,
+      custom: number,
+      live: number,
+      pass: number,
+      fail: number,
+      unknown: number
+    },
+    sources: {
+      builtIn: string,
+      custom: string,
+      overrides: string,
+      liveScan: string
+    }
+  }
+
+POST /api/asset-registry/register
+Body: {
+  id: string,
+  path: string,
+  type?: "blueprint" | "static_mesh",
+  category?: string,
+  tags?: string[],
+  description?: string,
+  spawnTool?: "spawn_blueprint_actor" | "spawn_actor",
+  enabled?: boolean
+}
+→ { success: true, asset: AssetRegistryRow }
+
+POST /api/asset-registry/import-folder
+Body: {
+  sourceDir: string,
+  targetName?: string,
+  category?: string,
+  tags?: string[],
+  enabled?: boolean,
+  overwrite?: boolean,
+  confirm: true
+}
+→ { success: true, targetDir: string, registered: AssetRegistryRow[] }
+
+PATCH /api/asset-registry/:assetKey
+Body: {
+  id?: string,
+  category?: string,
+  tags?: string[],
+  description?: string,
+  spawnTool?: string,
+  enabled?: boolean,
+  hidden?: boolean
+}
+→ { success: true, asset: AssetRegistryRow }
+
+DELETE /api/asset-registry/:assetKey
+→ { success: true, assetKey: string }
+
+POST /api/asset-registry/:assetKey/validate
+Body: { spawnProbe?: boolean }
+→ { success: true, asset: AssetRegistryRow, validation: AssetValidation }
+
+POST /api/asset-registry/sync
+→ { success: true, assets: AssetRegistryRow[], counts: Record<string, number> }
+```
+
+`assets_full.json` remains the read-only built-in base. User-registered assets
+are stored in `server/custom_assets.json`; enable/disable, hide, description,
+tags, and validation state are stored in `server/asset_overrides.json`.
+`list_assets`, `discover_blueprints`, and spawn tools should expose or accept
+only assets with `enabled=true`, `hidden=false`, and `validation.status="pass"`.
 
 ---
 

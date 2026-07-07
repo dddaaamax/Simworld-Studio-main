@@ -1,8 +1,8 @@
-ï»¿"use strict";const{spawn}=require("child_process"),express=require("express"),cors=require("cors"),path=require("path"),fs=require("fs"),{SkillRegistry}=require("./skills"),{SceneManager}=require("./scenes"),{ArenaManager}=require("./arena"),{AgentManager}=require("./agents"),{ContextManager}=require("./context-manager"),{AgentController}=require("./agent-controller"),PORT=parseInt(process.env.PORT||"3002",10),CLAUDE_BIN=process.env.CLAUDE_BIN||"claude",MCP_CONFIG=path.resolve(__dirname,"../mcp.json"),ARENA_ROOT=path.resolve(__dirname,"../.."),SCREENSHOT_DIR=path.join(ARENA_ROOT,"tmp","screens"),LOG_DIR=path.join(ARENA_ROOT,"logs"),PIXEL_STREAMING_URL=process.env.PIXEL_STREAMING_URL||"http://127.0.0.1:8080",CIRRUS_WS_PORT=parseInt(process.env.CIRRUS_WS_PORT||"8586",10),CIRRUS_HTTP_PORT=parseInt(process.env.CIRRUS_HTTP_PORT||"8585",10),UNREAL_HOST=process.env.UNREAL_HOST||"127.0.0.1",UNREAL_PORT=process.env.UNREAL_PORT||(()=>{try{return JSON.parse(fs.readFileSync(MCP_CONFIG,"utf-8")).mcpServers.simworld.env.UNREAL_PORT||"55559"}catch(_){return"55559"}})(),MOCK_MODE=process.env.MOCK_MODE==="1"||process.env.MOCK_MODE==="true",MOCK_FILE=process.env.MOCK_FILE?(path.isAbsolute(process.env.MOCK_FILE)?process.env.MOCK_FILE:path.join(ARENA_ROOT,process.env.MOCK_FILE)):path.join(ARENA_ROOT,"mock_responses.txt");let mockReplay=null;let mockExecutor=null;if(MOCK_MODE){try{const{MockReplay:MockReplayClass}=require("./mock-replay");mockReplay=new MockReplayClass(MOCK_FILE);console.log(`[mock-replay] Mock mode enabled, using file: ${MOCK_FILE}`);console.log(`[mock-replay] Loaded ${mockReplay.messages.length} mock messages`);if(mockReplay.messages.length===0){console.error(`[mock-replay] WARNING: No messages loaded from ${MOCK_FILE}`)};({mockExecutor}=require("./mock-executor"))}catch(e){console.error(`[mock-replay] Failed to load mock-replay: ${e.message}`);console.error(e.stack)}}const crypto=require("crypto");const log=require("./logger");const{LearnedToolStore}=require("./learned-tools-store");const{getBroker:_getUcvBroker}=require("./unreal-bridge");const ctxManager=new ContextManager;const agentCtrl=new AgentController;const toolStore=new LearnedToolStore();const ucvBroker=_getUcvBroker();const{MetricsHub}=require("./metrics-hub");const metricsHub=new MetricsHub(5000);metricsHub.init(agentCtrl);agentCtrl.setMetricsHub(metricsHub);
-// Stable session token â€” persists across all Claude subprocess spawns
+"use strict";const{spawn}=require("child_process"),express=require("express"),cors=require("cors"),path=require("path"),fs=require("fs"),{SkillRegistry}=require("./skills"),{SceneManager}=require("./scenes"),{ArenaManager}=require("./arena"),{AgentManager}=require("./agents"),{ContextManager}=require("./context-manager"),{AgentController}=require("./agent-controller"),PORT=parseInt(process.env.PORT||"3002",10),CLAUDE_BIN=process.env.CLAUDE_BIN||"claude",MCP_CONFIG=path.resolve(__dirname,"../mcp.json"),ARENA_ROOT=path.resolve(__dirname,"../.."),SCREENSHOT_DIR=path.join(ARENA_ROOT,"tmp","screens"),LOG_DIR=path.join(ARENA_ROOT,"logs"),PIXEL_STREAMING_URL=process.env.PIXEL_STREAMING_URL||"http://127.0.0.1:8080",CIRRUS_WS_PORT=parseInt(process.env.CIRRUS_WS_PORT||"8586",10),CIRRUS_HTTP_PORT=parseInt(process.env.CIRRUS_HTTP_PORT||"8585",10),UNREAL_HOST=process.env.UNREAL_HOST||"127.0.0.1",UNREAL_PORT=process.env.UNREAL_PORT||(()=>{try{return JSON.parse(fs.readFileSync(MCP_CONFIG,"utf-8")).mcpServers.simworld.env.UNREAL_PORT||"55559"}catch(_){return"55559"}})(),MOCK_MODE=process.env.MOCK_MODE==="1"||process.env.MOCK_MODE==="true",MOCK_FILE=process.env.MOCK_FILE?(path.isAbsolute(process.env.MOCK_FILE)?process.env.MOCK_FILE:path.join(ARENA_ROOT,process.env.MOCK_FILE)):path.join(ARENA_ROOT,"mock_responses.txt");let mockReplay=null;let mockExecutor=null;if(MOCK_MODE){try{const{MockReplay:MockReplayClass}=require("./mock-replay");mockReplay=new MockReplayClass(MOCK_FILE);console.log(`[mock-replay] Mock mode enabled, using file: ${MOCK_FILE}`);console.log(`[mock-replay] Loaded ${mockReplay.messages.length} mock messages`);if(mockReplay.messages.length===0){console.error(`[mock-replay] WARNING: No messages loaded from ${MOCK_FILE}`)};({mockExecutor}=require("./mock-executor"))}catch(e){console.error(`[mock-replay] Failed to load mock-replay: ${e.message}`);console.error(e.stack)}}const crypto=require("crypto");const log=require("./logger");const{LearnedToolStore}=require("./learned-tools-store");const{getBroker:_getUcvBroker}=require("./unreal-bridge");const ctxManager=new ContextManager;const agentCtrl=new AgentController;const toolStore=new LearnedToolStore();const ucvBroker=_getUcvBroker();const{MetricsHub}=require("./metrics-hub");const metricsHub=new MetricsHub(5000);metricsHub.init(agentCtrl);agentCtrl.setMetricsHub(metricsHub);
+// Stable session token ¡ª persists across all Claude subprocess spawns
 const STUDIO_SESSION=crypto.randomUUID();
 logToFile("init",`Studio session: ${STUDIO_SESSION}`);async function snapshotScene(sid){return new Promise(resolve=>{const sock=new(require("net").Socket)(),timer=setTimeout(()=>{sock.destroy();resolve(null)},5000);sock.connect(parseInt(UNREAL_PORT),UNREAL_HOST,()=>{sock.write(JSON.stringify({type:"get_actors_in_level",params:{}})+"\n")});let buf="";sock.on("data",d=>{buf+=d.toString();try{const res=JSON.parse(buf);clearTimeout(timer);sock.destroy();ctxManager.updateFromSnapshot(sid,res);resolve(res)}catch(_){}});sock.on("error",()=>{clearTimeout(timer);sock.destroy();resolve(null)})})}let skillRegistry=new SkillRegistry,sceneManager=new SceneManager,arenaManager=new ArenaManager,agentManager=new AgentManager,SCREENSHOT_SEARCH_DIRS=[SCREENSHOT_DIR];fs.mkdirSync(SCREENSHOT_DIR,{recursive:!0}),fs.mkdirSync(LOG_DIR,{recursive:!0});function getLogFilePath(){const e=new Date().toISOString().slice(0,10);return path.join(LOG_DIR,`chat_${e}.log`)}function logToFile(s,e){const n=`[${new Date().toISOString()}] [${s}] ${e}
-`;try{fs.appendFileSync(getLogFilePath(),n)}catch{}console.log(`[${s}] ${e}`)}const ARENA_SYSTEM_PROMPT=`You are the SimWorld Studio scene-generation agent.
+`;try{fs.appendFileSync(getLogFilePath(),n)}catch{}console.log(`[${s}] ${e}`)}const assetRegistry=require("./asset-registry");const ARENA_SYSTEM_PROMPT=`You are the SimWorld Studio scene-generation agent.
 You build city scenes in Unreal Engine 5 using MCP tools. The user sees a live viewport on the right.
 
 ## CRITICAL: HOW TO SPAWN OBJECTS
@@ -58,21 +58,21 @@ When the user asks for "people", "pedestrians", "characters", "agents", or "some
 - Name agents clearly: "Pedestrian_1", "Agent_Walker", etc.
 - After spawning, agents appear in the Agent Panel where users can control them via chat
 
-Example â€” spawn 2 pedestrians:
+Example ¡ª spawn 2 pedestrians:
   spawn_agent(agent_name="Pedestrian_1", agent_type="pedestrian", location=[0, 500, 110])
   spawn_agent(agent_name="Pedestrian_2", agent_type="pedestrian", location=[0, -500, 110])
 
 ## IMPORTANT RULES
 - ALWAYS use spawn_blueprint_actor for buildings/trees/props, NOT spawn_actor
 - Use spawn_agent for controllable humanoid/pedestrian agents
-- actor_names get a session suffix automatically (prevents cross-map crashes) â€” use returned name for subsequent ops
+- actor_names get a session suffix automatically (prevents cross-map crashes) ¡ª use returned name for subsequent ops
 - Use varied blueprint_ids (don't use the same building for everything)
 - After placing objects, ALWAYS take_screenshot so the user sees results
 - DO NOT set or move the camera. DO NOT use execute_python_script to change camera position/rotation. The camera is controlled by the user via the viewport. Just call take_screenshot directly.
 - Keep it simple: spawn objects, screenshot. Don't overthink it.
 - To load a map use LevelEditorSubsystem (NOT deprecated EditorLevelLibrary):
   subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-  subsystem.load_level("/Game/PackName/Maps/MapName")`,app=express();app.use(cors()),app.use(express.json({limit:"10mb"})),app.use((req,res,next)=>{if(req.method==="POST")logToFile("http",`${req.method} ${req.path} body=${JSON.stringify(req.body||{}).slice(0,200)}`);res.set("Connection","close");next()}),app.use("/screenshots",express.static(SCREENSHOT_DIR)),app.use("/thumbnails",express.static(path.join(ARENA_ROOT,"tmp","thumbnails"))),app.get("/ue",(s,e)=>{e.setHeader("Content-Type","text/html"),e.send(`<!DOCTYPE html>
+  subsystem.load_level("/Game/PackName/Maps/MapName")`,app=express();app.use(cors()),app.use(express.json({limit:"10mb"})),app.use((req,res,next)=>{if(req.method==="POST")logToFile("http",`${req.method} ${req.path} body=${JSON.stringify(req.body||{}).slice(0,200)}`);res.set("Connection","close");next()}),app.use("/screenshots",express.static(SCREENSHOT_DIR)),app.use("/thumbnails",express.static(path.join(ARENA_ROOT,"tmp","thumbnails"))),app.use("/api",require("./api-index")),app.get("/ue",(s,e)=>{e.setHeader("Content-Type","text/html"),e.send(`<!DOCTYPE html>
 <html style="width:100%;height:100%;margin:0;background:#000">
 <head><meta charset="utf-8"><title>UE Pixel Stream</title>
 <style>
@@ -80,7 +80,7 @@ body{margin:0;width:100vw;height:100vh;background:#000;overflow:hidden}
 /* Fill viewport with no black bars */
 #videoElementParent{background:#000}
 #streamingVideo{object-fit:contain;width:100%!important;height:100%!important}
-/* Compact controls menu â€” top-right corner */
+/* Compact controls menu ¡ª top-right corner */
 #controls{
   position:absolute!important;
   top:8px!important;
@@ -105,7 +105,7 @@ body{margin:0;width:100vw;height:100vh;background:#000;overflow:hidden}
   align-items:center!important;
   justify-content:center!important;
 }
-/* Connection quality indicator â€” bottom-right, small */
+/* Connection quality indicator ¡ª bottom-right, small */
 #connection{
   position:absolute!important;
   bottom:8px!important;
@@ -132,13 +132,13 @@ rot = unreal.Rotator(pitch=${n[3]}, yaw=${n[4]}, roll=${n[5]})
 subsys.set_level_viewport_camera_info(loc, rot)
 `},a.connect(parseInt(UNREAL_PORT),UNREAL_HOST,()=>{a.write(JSON.stringify({type:"execute_python_script",params:m})+`
 `)});else return clearTimeout(c),e.json({ok:!0,result:"no-op"});let _="";a.on("data",h=>{_+=h.toString();try{const g=JSON.parse(_);clearTimeout(c),a.destroy(),e.json({ok:!0,result:g})}catch{}}),a.on("error",h=>{clearTimeout(c),e.status(500).json({error:h.message})})}),app.get("/api/skills",(s,e)=>{e.json(skillRegistry.list())}),app.get("/api/skills/:id",(s,e)=>{const t=skillRegistry.get(s.params.id);if(!t)return e.status(404).json({error:"Skill not found"});e.json(t)}),app.get("/api/skills/search/:query",(s,e)=>{e.json(skillRegistry.search(s.params.query))}),app.post("/api/skills/reload",(s,e)=>{skillRegistry.reload(),e.json({ok:!0,count:skillRegistry.list().length})}),app.post("/api/skills",(s,e)=>{const{id:t,name:n,description:o,tags:i,dependencies:a,content:c}=s.body;if(!t||!n||!c)return e.status(400).json({error:"id, name, and content are required"});const m=["---",`id: ${t}`,`name: ${n}`,"version: 1.0.0","author: custom",`tags: [${(i||[]).join(", ")}]`,`dependencies: [${(a||[]).join(", ")}]`,`description: ${o||n}`,"---","",c].join(`
-`),_=path.resolve(__dirname,"../../skills"),h=require("fs");h.mkdirSync(_,{recursive:!0});const g=path.join(_,`${t}.md`);h.writeFileSync(g,m,"utf-8"),skillRegistry.reload();const f=skillRegistry.get(t);e.json(f||{id:t,name:n,description:o,tags:i,source:"custom"})}),app.delete("/api/skills/:id",(s,e)=>{const t=skillRegistry.get(s.params.id);if(!t)return e.status(404).json({error:"Skill not found"});if(t.source!=="custom")return e.status(400).json({error:"Cannot delete builtin skills"});const n=require("fs");n.existsSync(t.filePath)&&n.unlinkSync(t.filePath),skillRegistry.reload(),e.json({ok:!0})}),app.get("/api/scenes",(s,e)=>{e.json(sceneManager.list())}),app.get("/api/scenes/:id",(s,e)=>{const t=sceneManager.load(s.params.id);if(!t)return e.status(404).json({error:"Scene not found"});e.json(t)}),app.post("/api/scenes",async(s,e)=>{try{const t=await sceneManager.save(s.body);e.status(201).json(t)}catch(err){e.status(500).json({error:err.message})}}),app.delete("/api/scenes/:id",async(s,e)=>{const own=s.query.ownerId||null;try{const t=await sceneManager.delete(s.params.id,own);if(t==="forbidden")return e.status(403).json({error:"Forbidden"});e.json({ok:t})}catch(err){e.status(500).json({error:err.message})}}),app.get("/api/scenes/:id/thumbnail",(s,e)=>{const t=sceneManager.getThumbnailPath(s.params.id);if(!t)return e.status(404).json({error:"No thumbnail"});e.sendFile(t)}),app.post("/api/arena/battles",(s,e)=>{const{prompt:t,skills:n}=s.body,o=arenaManager.createBattle(t,n);e.json(o)}),app.get("/api/arena/battles",(s,e)=>{const{status:t,limit:n,offset:o}=s.query;e.json(arenaManager.listBattles({status:t,limit:Number(n)||50,offset:Number(o)||0}))}),app.get("/api/arena/battles/:id",(s,e)=>{const t=arenaManager.getBattle(s.params.id);if(!t)return e.status(404).json({error:"Battle not found"});e.json(t)}),app.post("/api/arena/battles/:id/submit",(s,e)=>{const{side:t,sceneData:n}=s.body,o=arenaManager.submitSceneForBattle(s.params.id,t,n);if(!o)return e.status(404).json({error:"Battle not found"});e.json(o)}),app.post("/api/arena/battles/:id/vote",(s,e)=>{const{winner:t}=s.body,n=arenaManager.vote(s.params.id,t);if(!n)return e.status(404).json({error:"Battle not found"});e.json(n)}),app.get("/api/arena/leaderboard",(s,e)=>{e.json(arenaManager.getLeaderboard())}),app.get("/api/arena/gallery",(s,e)=>{const{limit:t,offset:n,sort:o}=s.query;e.json(arenaManager.listGallery({limit:Number(t)||50,offset:Number(n)||0,sort:o}))}),app.post("/api/arena/gallery",(s,e)=>{const t=arenaManager.addToGallery(s.body);e.json(t)}),app.get("/api/arena/gallery/:id",(s,e)=>{const t=arenaManager.getGalleryScene(s.params.id);if(!t)return e.status(404).json({error:"Scene not found"});e.json(t)}),// â”€â”€ Learned Tools API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+`),_=path.resolve(__dirname,"../../skills"),h=require("fs");h.mkdirSync(_,{recursive:!0});const g=path.join(_,`${t}.md`);h.writeFileSync(g,m,"utf-8"),skillRegistry.reload();const f=skillRegistry.get(t);e.json(f||{id:t,name:n,description:o,tags:i,source:"custom"})}),app.delete("/api/skills/:id",(s,e)=>{const t=skillRegistry.get(s.params.id);if(!t)return e.status(404).json({error:"Skill not found"});if(t.source!=="custom")return e.status(400).json({error:"Cannot delete builtin skills"});const n=require("fs");n.existsSync(t.filePath)&&n.unlinkSync(t.filePath),skillRegistry.reload(),e.json({ok:!0})}),app.get("/api/scenes",(s,e)=>{e.json(sceneManager.list())}),app.get("/api/scenes/:id",(s,e)=>{const t=sceneManager.load(s.params.id);if(!t)return e.status(404).json({error:"Scene not found"});e.json(t)}),app.post("/api/scenes",async(s,e)=>{try{const t=await sceneManager.save(s.body);e.status(201).json(t)}catch(err){e.status(500).json({error:err.message})}}),app.delete("/api/scenes/:id",async(s,e)=>{const own=s.query.ownerId||null;try{const t=await sceneManager.delete(s.params.id,own);if(t==="forbidden")return e.status(403).json({error:"Forbidden"});e.json({ok:t})}catch(err){e.status(500).json({error:err.message})}}),app.get("/api/scenes/:id/thumbnail",(s,e)=>{const t=sceneManager.getThumbnailPath(s.params.id);if(!t)return e.status(404).json({error:"No thumbnail"});e.sendFile(t)}),app.post("/api/arena/battles",(s,e)=>{const{prompt:t,skills:n}=s.body,o=arenaManager.createBattle(t,n);e.json(o)}),app.get("/api/arena/battles",(s,e)=>{const{status:t,limit:n,offset:o}=s.query;e.json(arenaManager.listBattles({status:t,limit:Number(n)||50,offset:Number(o)||0}))}),app.get("/api/arena/battles/:id",(s,e)=>{const t=arenaManager.getBattle(s.params.id);if(!t)return e.status(404).json({error:"Battle not found"});e.json(t)}),app.post("/api/arena/battles/:id/submit",(s,e)=>{const{side:t,sceneData:n}=s.body,o=arenaManager.submitSceneForBattle(s.params.id,t,n);if(!o)return e.status(404).json({error:"Battle not found"});e.json(o)}),app.post("/api/arena/battles/:id/vote",(s,e)=>{const{winner:t}=s.body,n=arenaManager.vote(s.params.id,t);if(!n)return e.status(404).json({error:"Battle not found"});e.json(n)}),app.get("/api/arena/leaderboard",(s,e)=>{e.json(arenaManager.getLeaderboard())}),app.get("/api/arena/gallery",(s,e)=>{const{limit:t,offset:n,sort:o}=s.query;e.json(arenaManager.listGallery({limit:Number(t)||50,offset:Number(n)||0,sort:o}))}),app.post("/api/arena/gallery",(s,e)=>{const t=arenaManager.addToGallery(s.body);e.json(t)}),app.get("/api/arena/gallery/:id",(s,e)=>{const t=arenaManager.getGalleryScene(s.params.id);if(!t)return e.status(404).json({error:"Scene not found"});e.json(t)}),// ©¤©¤ Learned Tools API ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.get("/api/tools",(s,e)=>{e.json(toolStore.list())});
 app.get("/api/tools/:id",(s,e)=>{const t=toolStore.get(s.params.id);if(!t)return e.status(404).json({error:"Tool not found"});e.json(t)});
 app.patch("/api/tools/:id",(s,e)=>{try{const t=toolStore.patch(s.params.id,s.body);if(!t)return e.status(404).json({error:"Tool not found"});e.json(t)}catch(err){e.status(400).json({error:err.message})}});
 app.delete("/api/tools/:id",(s,e)=>{try{toolStore.archive(s.params.id);e.json({ok:true})}catch(err){e.status(400).json({error:err.message})}});
 
-// Stable session â€” doesn't change across Claude subprocess spawns
+// Stable session ¡ª doesn't change across Claude subprocess spawns
 app.get("/api/session",(s,e)=>{e.json({sessionId:STUDIO_SESSION})});
 
 // P0-1: per-session subprocess tracking
@@ -150,12 +150,12 @@ app.post("/api/chat-stop",(req,res)=>{
   res.json({stopped:false});
 });
 
-// â”€â”€ Internal UCV bridge (Phase 2) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Internal UCV bridge (Phase 2) ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 // Loopback-only RPC endpoint that forwards UnrealCV commands to the singleton
 // UcvBroker. This is how mcp-server.js subprocesses (and any other helper
 // process) share the main server's persistent UCV connection instead of each
 // opening their own one-shot socket. Loopback check is enforced because the
-// broker has no auth â€” anyone who can hit it can drive UE.
+// broker has no auth ¡ª anyone who can hit it can drive UE.
 app.post("/api/internal/ucv",async(req,res)=>{
   const ip=(req.ip||"").replace(/^::ffff:/,"");
   if(ip!=="127.0.0.1"&&ip!=="::1"&&ip!=="localhost"){
@@ -187,13 +187,13 @@ app.get("/api/internal/ucv/status",(req,res)=>{
 
 app.get("/api/context",(s,e)=>{const st=ctxManager.getState(STUDIO_SESSION);e.set("Cache-Control","no-store");e.json(st||{agents:[],objects:[],environment:{ready:false},round:0,updatedAt:null})});
 
-// â”€â”€ SSE status stream â€” replaces HTTP polling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ SSE status stream ¡ª replaces HTTP polling ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 // ONE persistent SSE connection pushes ALL status data to the client.
 // No more HTTP polling = no connection-pool saturation = agent-chat never blocked.
 //
 // Port checks run in background; results are cached and pushed via SSE.
 // Health check: lightweight MCP command to verify UE is alive.
-// Uses find_actors_by_name with a dummy pattern â€” fast, tiny response,
+// Uses find_actors_by_name with a dummy pattern ¡ª fast, tiny response,
 // won't block the MCP connection for scene agent commands.
 let _cachedPie=false,_cachedUeConn=false,_portCheckRunning=false;
 const _refreshPortCache=async()=>{
@@ -204,7 +204,7 @@ const _refreshPortCache=async()=>{
       const sock=new(require("net").Socket)();
       const timer=setTimeout(()=>{sock.destroy();resolve(null)},3000);
       sock.connect(parseInt(UNREAL_PORT),UNREAL_HOST,()=>{
-        // Lightweight ping â€” find a non-existent actor, UE returns fast empty result
+        // Lightweight ping ¡ª find a non-existent actor, UE returns fast empty result
         // TCP probe: connect+close only. No MCP command, zero UE log output.
         clearTimeout(timer); sock.destroy(); resolve({ok:true});
       });
@@ -215,9 +215,9 @@ const _refreshPortCache=async()=>{
   _portCheckRunning=false;
 };
 _refreshPortCache();
-setInterval(_refreshPortCache,60000); // 15s â€” minimal interference with scene agent
+setInterval(_refreshPortCache,60000); // 15s ¡ª minimal interference with scene agent
 
-// â”€â”€ Live asset scan â€” runs once after UE connects â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Live asset scan ¡ª runs once after UE connects ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 let _liveAssetTree = null;   // built from UE Python scan
 let _assetScanDone = false;
 
@@ -305,7 +305,7 @@ function _writeLiveAssetScanCache(payload) {
 async function _scanUeAssets() {
   if (_assetScanDone) return;
   _assetScanDone = true; // prevent re-entry; reset on failure
-  log.system('info', 'Starting UE asset scan via Pythonâ€¦');
+  log.system('info', 'Starting UE asset scan via Python¡­');
   const py = `
 import unreal, json
 roots = [
@@ -393,7 +393,7 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
       sock.on('close', () => { clearTimeout(timer); try { resolve(JSON.parse(buf)); } catch {} });
     });
 
-    // Search in python_logs directly â€” avoids JSON double-encoding bug where
+    // Search in python_logs directly ¡ª avoids JSON double-encoding bug where
     // JSON.stringify(raw) escapes quotes to \" making JSON.parse fail on the slice.
     const logText = (raw?.result?.python_logs || []).join('\n');
     const start = logText.indexOf('SWASSET_BEGIN');
@@ -438,7 +438,7 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
         const fp = p.endsWith('/') ? p : p + '/';
         getOrCreateDir(fp);
       } else {
-        // Skip map/level assets â€” they belong in Scenes
+        // Skip map/level assets ¡ª they belong in Scenes
         if (isMap(p)) continue;
         totalAssets++;
         const parts = p.split('/');
@@ -462,7 +462,7 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
     log.system('info', `Asset tree built: ${totalAssets} assets, ${dirs.size} dirs`);
   } catch(e) {
     _assetScanDone = false; // allow retry
-    log.system('info', `Failed: ${e.message} â€” will retry on next UE connect`);
+    log.system('info', `Failed: ${e.message} ¡ª will retry on next UE connect`);
   }
 }
 
@@ -471,8 +471,8 @@ print('SWASSET_BEGIN' + __import__('json').dumps(result) + 'SWASSET_END')
 // Use POST /api/asset-tree/refresh after the editor is fully open.
 
 // Auto-discover player-controlled agents via vget /objects
-// Patterns: actual agent pawns only â€” excludes cameras, controllers, HUDs, spectators
-// Match actual agent/pawn blueprints â€” covers Base_Demo, Base_Pedestrian, Base_User_Agent etc.
+// Patterns: actual agent pawns only ¡ª excludes cameras, controllers, HUDs, spectators
+// Match actual agent/pawn blueprints ¡ª covers Base_Demo, Base_Pedestrian, Base_User_Agent etc.
 const AGENT_PATTERNS  = /agent|pedestrian|base_user|base_ped|base_demo|walker|npc|character|human|robot|pawn/i;
 // Exclude helper/system actors that share keywords but are not agents
 const AGENT_EXCLUDE   = /camera|controller|manager|hud|spectator|default__|landscape|sky|light|fog|floor|ground|wall|brush|terrain|navmesh|trigger|volume|blockingvolume|decal|postprocess|atmosphericfog|exponentialheight/i;
@@ -491,14 +491,14 @@ async function _autoDiscoverAgents() {
       }
     }
     if (registered > 0) log.system('info', `[agent-discover] Registered ${registered}: ${names.join(', ')}`);
-  } catch { /* silent â€” UCV not connected */ }
+  } catch { /* silent ¡ª UCV not connected */ }
 }
 
 // Run every 5s in PIE; also immediately when PIE first becomes active
 let _prevPie = false;
 setInterval(async () => {
   if (_cachedPie && !_prevPie) {
-    // PIE just started â€” run discovery immediately
+    // PIE just started ¡ª run discovery immediately
     setTimeout(_autoDiscoverAgents, 1000);
   }
   _prevPie = _cachedPie;
@@ -522,7 +522,7 @@ function _gatherStatus(since=0){
   };
 }
 
-// SSE endpoint â€” client opens ONE persistent connection, server pushes every 3s
+// SSE endpoint ¡ª client opens ONE persistent connection, server pushes every 3s
 const _sseClients=new Map();let _sseSeq=0;const _SSE_IDLE_MS=90000;
 app.get("/api/events",(req,res)=>{
   res.setHeader("Content-Type","text/event-stream");
@@ -546,7 +546,7 @@ setInterval(()=>{
   const snapshot=_gatherStatus(_sseSince);
   if(snapshot.chatLog?.length>0) _sseSince=Math.max(...snapshot.chatLog.map(m=>m.timestamp));
 
-  // Hash-based conditional push â€” skip if nothing changed
+  // Hash-based conditional push ¡ª skip if nothing changed
   // Include chatLog length so new messages always push
   const hashInput=JSON.stringify({
     sessionsSig: snapshot.sessions?.map(s=>`${s.agentName}:${s.status}:${s.collisionCount}:${s.positionUpdatedAt}`).join('|'),
@@ -571,14 +571,14 @@ setInterval(()=>{
   }
 },3000);
 
-// Legacy poll endpoint â€” kept as fallback, but clients should use /api/events
+// Legacy poll endpoint ¡ª kept as fallback, but clients should use /api/events
 app.get("/api/poll",(s,e)=>{
   const since=parseInt(s.query.since||"0",10);
   e.set("Cache-Control","no-store");
   e.json(_gatherStatus(since));
 });
 
-// â”€â”€ Agent Controller API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Agent Controller API ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.get("/api/agent-sessions",(s,e)=>{
   // Sync with latest context before returning
   const sid=s.query.sessionId||null;
@@ -598,7 +598,7 @@ app.post("/api/agent-chat",(s,e)=>{
   const agent=agentCtrl.get(agentName);
   if(!agent){logToFile("agent-chat",`AGENT NOT FOUND: "${agentName}"`);return e.status(404).json({error:`Agent "${agentName}" not found in scene`})}
 
-  log.agent('info',`userâ†’${agentName}: ${message.slice(0,100)}`);
+  log.agent('info',`user¡ú${agentName}: ${message.slice(0,100)}`);
   agentCtrl.sendMessage("user",agentName,message);
 
   e.setHeader("Content-Type","text/event-stream");
@@ -637,7 +637,7 @@ app.post("/api/agent-chat",(s,e)=>{
   e.on("close",()=>{
     clientGone=true;
     log.agent('info',`${agentName} SSE closed (agent status: ${agent.status})`);
-    // Don't kill the agent â€” let it finish in background so UE actions complete
+    // Don't kill the agent ¡ª let it finish in background so UE actions complete
   });
 });
 
@@ -659,7 +659,7 @@ app.get("/api/agent-activity/:name",(s,e)=>{
   e.json(agentCtrl.getActivity(s.params.name));
 });
 
-// â”€â”€ PIE status â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ PIE status ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.get("/api/pie-status",(_,e)=>{
   e.json({active:_cachedPie});
 });
@@ -686,7 +686,7 @@ print("PIE started")
   }catch(e){res.status(503).json({error:e.message})}
 });
 
-// â”€â”€ Inter-agent communication â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Inter-agent communication ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.post("/api/agent-message",(s,e)=>{
   const{from,to,text}=s.body;
   if(!from||!text)return e.status(400).json({error:"from and text required"});
@@ -708,8 +708,8 @@ app.post('/api/context-snapshot', async(req,res) => {
 });
 
 // Broadcast + auto-trigger: send message to agents and run their turns
-// @all â†’ one message in chat log, all agents triggered
-// @AgentName â†’ one message, that agent triggered
+// @all ¡ú one message in chat log, all agents triggered
+// @AgentName ¡ú one message, that agent triggered
 app.post("/api/agent-broadcast",(s,e)=>{
   const{text,target,sessionId}=s.body;
   if(!text)return e.status(400).json({error:"text required"});
@@ -719,13 +719,13 @@ app.post("/api/agent-broadcast",(s,e)=>{
   let targets;
   if(!target||target==="all"){
     targets=sessions.map(s=>s.agentName);
-    // ONE @all message â€” not N individual messages
+    // ONE @all message ¡ª not N individual messages
     agentCtrl.sendMessage("user",null,text);
   }else{
     targets=[target];
     agentCtrl.sendMessage("user",target,text);
   }
-  // Respond immediately â€” agent turns run in background
+  // Respond immediately ¡ª agent turns run in background
   const triggered=[];
   for(const name of targets){
     const agent=agentCtrl.get(name);
@@ -780,9 +780,9 @@ Feedback: ${i}`);if(require("./llm-chat").shouldUseOpenAiCompatible()){const{run
 _chatProcs.set(n||"_global",g);
 g.on("exit",()=>_chatProcs.delete(n||"_global"));let f="",w=new Set,v=new Set,S=n||null,b=null;const toolInputs=new Map;function j(d){if(d=d.trim(),!d)return;try{fs.appendFileSync(path.join(LOG_DIR,"raw_latest.jsonl"),d+`
 `)}catch{}let r;try{r=JSON.parse(d)}catch{return}const u=r.type;if(u==="system"&&r.subtype==="init"){r.session_id&&(S=r.session_id);ctxManager.resolveSession(STUDIO_SESSION);ctxManager.beginRound(STUDIO_SESSION);const p=(r.mcp_servers||[]).map(l=>`${l.name}:${l.status}`);a("system",{sessionId:r.session_id,mcpServers:r.mcp_servers||[]}),logToFile("claude",`Session ${r.session_id} | MCP: ${p.join(", ")}`)}else if(u==="stream_event"){const p=r.event||{};if(p.type==="content_block_delta"&&p.delta?.type==="text_delta"&&a("text",{delta:p.delta.text}),p.type==="content_block_delta"&&p.delta?.type==="thinking_delta"&&a("text",{delta:p.delta.thinking}),p.type==="content_block_start"&&p.content_block?.type==="tool_use"){const l=p.content_block;if(!w.has(l.id)){w.add(l.id);const y=l.name.replace(/^mcp__\w+__/,"");a("tool_start",{id:l.id,name:l.name,displayName:y}),logToFile("tool",`Starting: ${l.name}`);if(y==="verify_scene"){v.add(l.id);a("verifier_start",{toolUseId:l.id})}}}p.type==="content_block_delta"&&p.delta?.type==="input_json_delta"&&a("tool_input",{delta:p.delta.partial_json})}else if(u==="assistant"){const p=r.message?.content||[];for(const l of p)if(l.type==="tool_use"){const y=l.name.replace(/^mcp__\w+__/,"");a("tool_details",{id:l.id,name:l.name,displayName:y,input:l.input});if(["spawn_blueprint_actor","spawn_actor","spawn_agent","delete_actor","delete_all_spawned","setup_environment"].includes(y)){logToFile("ctx","cached tool_use: "+y+" id="+l.id+" input="+JSON.stringify(l.input).slice(0,200));toolInputs.set(l.id,{name:y,input:l.input})}}else l.type==="text"&&l.text&&a("text",{delta:l.text})}else if(u==="user"){const p=r.message?.content||[];for(const l of p)if(l.type==="tool_result"){const y=Array.isArray(l.content)?l.content.map(P=>P.text||"").join(""):String(l.content||""),B=y.match(/([\/][\w\/\-._]+\.png)/);B&&fs.existsSync(B[1])&&(b=B[1],a("screenshot",{toolUseId:l.tool_use_id,filepath:`/api/screenshot/file?path=${encodeURIComponent(b)}`})),a("tool_result",{toolUseId:l.tool_use_id,result:y.slice(0,2e3),isError:l.is_error||!1}),logToFile("tool_result",`${l.tool_use_id?.slice(0,8)} \u2192 ${y.slice(0,300)}`);{const _st=toolInputs.get(l.tool_use_id);if(_st){logToFile("ctx","tool_result for "+_st.name+" toolUseId="+l.tool_use_id+" is_error="+l.is_error+" S="+S);if(!l.is_error&&S){try{const _tr=JSON.parse(y);logToFile("ctx",_st.name+" status="+_tr.status);if(_tr.status==="success"){if(_st.name==="spawn_blueprint_actor"||_st.name==="spawn_actor"||_st.name==="spawn_agent"){const _an=_st.input.actor_name||_st.input.agent_name||_st.input.name;const _cls=_st.input.blueprint_id||_st.input.static_mesh||_st.input.agent_type||"";const _cat=_st.name==="spawn_agent"?"agent":undefined;logToFile("ctx","addActor: "+_an+" cls="+_cls+" cat="+(_cat||"auto"));ctxManager.addActor(STUDIO_SESSION,{name:_an,cls:_cls,category:_cat,location:_st.input.location})}else if(_st.name==="delete_actor")ctxManager.removeActor(STUDIO_SESSION,_st.input.name);else if(_st.name==="delete_all_spawned")ctxManager.clearAllSpawned(STUDIO_SESSION);else if(_st.name==="setup_environment"){logToFile("ctx","setEnvironmentReady");ctxManager.setEnvironmentReady(STUDIO_SESSION)}const _state=ctxManager.getState(STUDIO_SESSION);logToFile("ctx","state after update: agents="+(_state?.agents?.length)+" objects="+(_state?.objects?.length)+" updatedAt="+_state?.updatedAt)}}catch(_e){logToFile("ctx","parse error: "+_e.message)}}toolInputs.delete(l.tool_use_id)}}if(v.has(l.tool_use_id)){let _fb="",_ss="";try{const _ro=JSON.parse(y);_fb=_ro.feedback||"";_ss=_ro.screenshot||""}catch(_e){}a("verifier_result",{toolUseId:l.tool_use_id,feedback:_fb,screenshot:_ss?`/api/screenshot/file?path=${encodeURIComponent(_ss)}`:""})}}}else if(u==="result"){gotResultEvent=true;clearInterval(idleTimer);S=r.session_id;const p=r.is_error||r.subtype==="error_during_turn";r.result&&typeof r.result==="string"&&a("text",{delta:r.result+"\n"}),logToFile("claude",`Result: subtype=${r.subtype} session=${S} cost=$${r.total_cost_usd||"?"}`),logToFile("result",JSON.stringify({subtype:r.subtype,cost:r.total_cost_usd,duration:r.duration_ms}).slice(0,500)),T(),clearInterval(c);const _finish=()=>{const _st=ctxManager.getState(STUDIO_SESSION);logToFile("ctx","DONE: session="+S+" agents="+(_st?.agents?.length)+" objects="+(_st?.objects?.length)+" updatedAt="+_st?.updatedAt);a("done",{sessionId:STUDIO_SESSION,isError:p,costUsd:r.total_cost_usd,latestScreenshot:b?`/api/screenshot/file?path=${encodeURIComponent(b)}`:k()});e.end()};if(!MOCK_MODE){logToFile("ctx","calling snapshotScene for "+S);snapshotScene(STUDIO_SESSION).then(r=>{logToFile("ctx","snapshotScene result: "+(r?"success":"null"));_finish()}).catch(err=>{logToFile("ctx","snapshotScene error: "+err.message);_finish()})}else _finish()}}function T(){let d=null;if(fs.existsSync(SCREENSHOT_DIR))try{const r=fs.readdirSync(SCREENSHOT_DIR).filter(u=>u.endsWith(".png")).map(u=>({fp:path.join(SCREENSHOT_DIR,u),time:fs.statSync(path.join(SCREENSHOT_DIR,u)).mtimeMs})).filter(({time:u})=>Date.now()-u<18e5);for(const u of r)(!d||u.time>d.time)&&(d=u)}catch{}d&&(b=d.fp)}function k(){return T(),b?`/api/screenshot/file?path=${encodeURIComponent(b)}`:null}let lastOutputTime=Date.now();const idleTimer=setInterval(()=>{if(Date.now()-lastOutputTime>300000&&!gotResultEvent){logToFile("claude","Idle timeout (300s no output), killing process");clearInterval(idleTimer);g.kill("SIGTERM")}},10000);g.stdout.on("data",d=>{lastOutputTime=Date.now();f+=d.toString();const r=f.split(`
-`);f=r.pop()??"";for(const u of r)j(u)});let stderrBuf="";g.stderr.on("data",d=>{lastOutputTime=Date.now();const r=d.toString().trim();if(r){stderrBuf+=r+"\n";logToFile("stderr",r.slice(0,300))}});let gotResultEvent=false;g.on("close",d=>{clearInterval(c),clearInterval(idleTimer);/* P0-3: cleaned up via g.on(exit) */f.trim()&&j(f),logToFile("claude",`Process exited with code ${d} gotResult=${gotResultEvent}`);if(gotResultEvent)return;if(!e.writableEnded){const errDetail=stderrBuf.slice(0,400).trim()||(d!==0?`exit code ${d}`:`no output received`);a("text",{delta:`\n\nâš ï¸ Agent exited unexpectedly: ${errDetail}\n`});a("done",{sessionId:STUDIO_SESSION,isError:true,latestScreenshot:k()});e.end()}}),e.on("close",()=>{if(!e.writableEnded){clearInterval(c);try{e.end()}catch{}logToFile("claude","Browser closed SSE â€” agent continues in background (use /api/chat-stop to kill)")}})});// Catch-all 404 for unknown /api/ routes â€” prevents hanging connections
+`);f=r.pop()??"";for(const u of r)j(u)});let stderrBuf="";g.stderr.on("data",d=>{lastOutputTime=Date.now();const r=d.toString().trim();if(r){stderrBuf+=r+"\n";logToFile("stderr",r.slice(0,300))}});let gotResultEvent=false;g.on("close",d=>{clearInterval(c),clearInterval(idleTimer);/* P0-3: cleaned up via g.on(exit) */f.trim()&&j(f),logToFile("claude",`Process exited with code ${d} gotResult=${gotResultEvent}`);if(gotResultEvent)return;if(!e.writableEnded){const errDetail=stderrBuf.slice(0,400).trim()||(d!==0?`exit code ${d}`:`no output received`);a("text",{delta:`\n\n?? Agent exited unexpectedly: ${errDetail}\n`});a("done",{sessionId:STUDIO_SESSION,isError:true,latestScreenshot:k()});e.end()}}),e.on("close",()=>{if(!e.writableEnded){clearInterval(c);try{e.end()}catch{}logToFile("claude","Browser closed SSE ¡ª agent continues in background (use /api/chat-stop to kill)")}})});// Catch-all 404 for unknown /api/ routes ¡ª prevents hanging connections
 
-// â”€â”€ Session Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Session Routes ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 let _sessionMgr=null;
 try{const{sessionManager}=require('./session-manager');_sessionMgr=sessionManager;}
 catch(e){logToFile('session','session-manager not loaded: '+e.message);}
@@ -814,9 +814,9 @@ app.get('/api/session/status',(req,res)=>{
   res.json({totalSlots:_sessionMgr.totalSlots,freeSlots:_sessionMgr.freeSlots,activeSessions:_sessionMgr.activeSessions,queueLength:_sessionMgr.queueLength,sessions:_sessionMgr.snapshot()});
 });
 
-// â”€â”€ Asset Catalog API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Asset Catalog API ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 const assetCatalog = require('./asset-catalog');
-const ASSETS_FULL = assetCatalog.loadUnifiedAssetCatalog({serverDir:__dirname});
+let ASSETS_FULL = assetCatalog.loadUnifiedAssetCatalog({serverDir:__dirname});
 
 function _flattenAssets(catalog) {
   const out = [];
@@ -830,10 +830,10 @@ function _flattenAssets(catalog) {
   }
   // Item-based categories
   const catMeta = {
-    trees:           { type:'blueprint',    spawnTool:'spawn_blueprint_actor', icon:'ðŸŒ³' },
-    vehicles:        { type:'blueprint',    spawnTool:'spawn_blueprint_actor', icon:'ðŸ›µ' },
-    street_furniture:{ type:'blueprint',    spawnTool:'spawn_blueprint_actor', icon:'ðŸª‘' },
-    static_meshes:   { type:'static_mesh', spawnTool:'spawn_actor',           icon:'ðŸ“¦' },
+    trees:           { type:'blueprint',    spawnTool:'spawn_blueprint_actor', icon:'??' },
+    vehicles:        { type:'blueprint',    spawnTool:'spawn_blueprint_actor', icon:'??' },
+    street_furniture:{ type:'blueprint',    spawnTool:'spawn_blueprint_actor', icon:'??' },
+    static_meshes:   { type:'static_mesh', spawnTool:'spawn_actor',           icon:'??' },
   };
   for (const [cat, meta] of Object.entries(catMeta)) {
     for (const item of (catalog[cat]?.items || [])) {
@@ -848,22 +848,22 @@ function _flattenAssets(catalog) {
   for (const ag of (catalog.agents?.items || [])) {
     const segs = ag.path.split('/'); segs.pop();
     const dir = segs.join('/') + '/';
-    out.push({ name:ag.id, dir, fullPath:ag.path, type:'agent', category:'agents', spawnTool:'spawn_agent', agentType:ag.type, description:ag.description, icon:'ðŸ¤–' });
+    out.push({ name:ag.id, dir, fullPath:ag.path, type:'agent', category:'agents', spawnTool:'spawn_agent', agentType:ag.type, description:ag.description, icon:'??' });
   }
   // Map templates
   for (const m of (catalog.map_templates?.items || [])) {
     const segs = m.path.split('/'); segs.pop();
     const dir = segs.join('/') + '/';
     const name = m.path.split('/').pop();
-    out.push({ name, dir, fullPath:m.path, type:'map', category:'maps', spawnTool:null, biome:m.biome, pack:m.pack, icon:'ðŸ—ºï¸' });
+    out.push({ name, dir, fullPath:m.path, type:'map', category:'maps', spawnTool:null, biome:m.biome, pack:m.pack, icon:'???' });
   }
   return out;
 }
 
-const _allAssets = assetCatalog.flattenAssetCatalog(ASSETS_FULL);
+let _allAssets = assetCatalog.flattenAssetCatalog(ASSETS_FULL);
 
-// Build complete nested tree once at startup â€” clients load once and navigate locally
-const _assetTree = (() => {
+// Build complete nested tree once at startup ¡ª clients load once and navigate locally
+function _buildAssetTree() {
   // Build nested dir structure: { name, path, children: [], assets: [] }
   const root = { name:'', path:'/', children:[], assets:[] };
   const dirs = new Map(); dirs.set('/', root);
@@ -889,7 +889,7 @@ const _assetTree = (() => {
     const dir = getOrCreateDir(asset.dir);
     dir.assets.push(_decorateAssetMeta({
       name: asset.name, fullPath: asset.fullPath, type: asset.type,
-      category: asset.category, spawnTool: asset.spawnTool, icon: asset.icon || 'ðŸ“¦',
+      category: asset.category, spawnTool: asset.spawnTool, icon: asset.icon || '??',
       agentType: asset.agentType, description: asset.description, biome: asset.biome,
     }));
   }
@@ -907,20 +907,29 @@ const _assetTree = (() => {
   for (const a of _allAssets) counts[a.category] = (counts[a.category]||0)+1;
 
   return { tree: root, counts, totalAssets: _allAssets.length, builtAt: Date.now() };
-})();
+}
+
+let _assetTree = _buildAssetTree();
+
+function _reloadAssetCatalog() {
+  ASSETS_FULL = assetCatalog.loadUnifiedAssetCatalog({serverDir:__dirname});
+  _allAssets = assetCatalog.flattenAssetCatalog(ASSETS_FULL);
+  _assetTree = _buildAssetTree();
+  _dirListCache.clear();
+}
 
 // Return live UE-scanned tree if ready, else fall back to static catalog
 app.get('/api/asset-tree',(req,res) => res.json(_liveAssetTree || _assetTree));
 
-// Manual refresh â€” call after importing new assets into UE
+// Manual refresh ¡ª call after importing new assets into UE
 app.post('/api/asset-tree/refresh', async(req,res) => {
   _assetScanDone = false;
   try { await _scanUeAssets(); res.json({ ok:true, scannedAt:_liveAssetTree?.scannedAt }); }
   catch(e) { res.status(503).json({ error:e.message }); }
 });
 
-// â”€â”€ Lazy per-directory asset listing (one level at a time) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-const _dirListCache = new Map();  // path â†’ { dirs, assets, cachedAt }
+// ©¤©¤ Lazy per-directory asset listing (one level at a time) ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
+const _dirListCache = new Map();  // path ¡ú { dirs, assets, cachedAt }
 const DIR_CACHE_TTL_MS = 90_000;
 
 // Top-level content roots (same as full scan)
@@ -1009,7 +1018,7 @@ print('SWASSET_BEGIN' + json.dumps(items) + 'SWASSET_END')`.trim();
       sock.on('close', () => { clearTimeout(timer); try { resolve(JSON.parse(buf)); } catch { resolve({}); } });
     });
 
-    // Search python_logs directly â€” JSON.stringify double-escapes quotes, breaking JSON.parse
+    // Search python_logs directly ¡ª JSON.stringify double-escapes quotes, breaking JSON.parse
     const logText = (raw?.result?.python_logs || []).join('\n');
     const si = logText.indexOf('SWASSET_BEGIN');
     const ei = logText.indexOf('SWASSET_END');
@@ -1053,13 +1062,13 @@ print('SWASSET_BEGIN' + json.dumps(items) + 'SWASSET_END')`.trim();
   }
 });
 
-// â”€â”€ Load a UE map directly in the editor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Load a UE map directly in the editor ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.post('/api/load-map', async (req, res) => {
   const { path } = req.body || {};
   if (!path || typeof path !== 'string') return res.status(400).json({ error: 'path required' });
   if (!_cachedUeConn) return res.status(503).json({ error: 'UE not connected' });
 
-  // Strip asset reference suffix: /Game/Pack/Maps/Level.Level â†’ /Game/Pack/Maps/Level
+  // Strip asset reference suffix: /Game/Pack/Maps/Level.Level ¡ú /Game/Pack/Maps/Level
   const cleanPath = path.includes('.') ? path.split('.')[0] : path;
 
   const py = `import unreal
@@ -1129,7 +1138,252 @@ app.get('/api/assets',(req,res)=>{
   res.json({ path:browsePath, dirs:[...subDirs].sort(), assets, total, page, hasMore:(page+1)*limit < total, counts });
 });
 
-// â”€â”€ Agent state (fresh) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function _ueExecPythonForRegistry(script, timeoutMs = 30_000) {
+  return new Promise((resolve, reject) => {
+    const sock = new (require("net").Socket)();
+    const timer = setTimeout(() => { sock.destroy(); reject(new Error("UE validation timed out")); }, timeoutMs);
+    sock.connect(parseInt(UNREAL_PORT), UNREAL_HOST, () => {
+      sock.write(JSON.stringify({ type: "execute_python_script", params: { script } }) + "\n");
+    });
+    let buf = "";
+    sock.on("data", d => {
+      buf += d.toString();
+      try {
+        const parsed = JSON.parse(buf);
+        clearTimeout(timer);
+        sock.destroy();
+        resolve(parsed);
+      } catch {}
+    });
+    sock.on("error", e => { clearTimeout(timer); reject(e); });
+    sock.on("close", () => {
+      clearTimeout(timer);
+      if (!buf.trim()) return;
+      try { resolve(JSON.parse(buf)); } catch {}
+    });
+  });
+}
+
+async function _validateRegistryAsset(asset, spawnProbe = true) {
+  if (!_cachedUeConn) {
+    return { status: "unknown", source: "ue", checkedAt: Date.now(), message: "UE is not connected; validation can run after the editor is ready." };
+  }
+  const directSpawnable = !!asset?.spawnTool && (asset?.type === "blueprint" || asset?.type === "static_mesh");
+  if (!directSpawnable) {
+    return {
+      status: "pass",
+      source: "registry",
+      checkedAt: Date.now(),
+      message: "Metadata-only entry; no actor spawn validation is required.",
+      details: { skipped: true, reason: "non_spawnable_entry" },
+    };
+  }
+  const py = `import unreal, json
+path_value = ${JSON.stringify(asset.fullPath || asset.path || "")}
+spawn_tool = ${JSON.stringify(asset.spawnTool || "")}
+asset_type = ${JSON.stringify(asset.type || "")}
+spawn_probe = ${spawnProbe ? "True" : "False"}
+result = {"exists": False, "typeOk": False, "spawned": False, "bounds": None, "warnings": [], "message": ""}
+try:
+    class_path = str(path_value).strip()
+    asset_path = class_path[:-2] if class_path.endswith("_C") else class_path
+    if "." not in asset_path.split("/")[-1]:
+        name = asset_path.split("/")[-1]
+        asset_path = asset_path + "." + name
+    package_path = asset_path.split(".")[0]
+    result["exists"] = unreal.EditorAssetLibrary.does_asset_exist(package_path)
+    loaded_asset = unreal.EditorAssetLibrary.load_asset(asset_path) if result["exists"] else None
+    if spawn_tool == "spawn_blueprint_actor" or asset_type == "blueprint":
+        bp_class = unreal.EditorAssetLibrary.load_blueprint_class(class_path)
+        result["typeOk"] = bool(bp_class)
+        if spawn_probe and bp_class:
+            subsys = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+            actor = subsys.spawn_actor_from_class(bp_class, unreal.Vector(0, 0, -100000))
+            result["spawned"] = bool(actor)
+            if actor:
+                origin, extent = actor.get_actor_bounds(False)
+                result["bounds"] = {"origin": [origin.x, origin.y, origin.z], "extent": [extent.x, extent.y, extent.z]}
+                if extent.x < 1 and extent.y < 1 and extent.z < 1:
+                    result["warnings"].append("Actor spawned but bounds are empty; it may be an effect or non-visible helper Blueprint.")
+                subsys.destroy_actor(actor)
+    elif spawn_tool == "spawn_actor" or asset_type == "static_mesh":
+        result["typeOk"] = bool(loaded_asset) and loaded_asset.get_class().get_name() == "StaticMesh"
+        if spawn_probe and result["typeOk"]:
+            subsys = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+            actor = subsys.spawn_actor_from_class(unreal.StaticMeshActor.static_class(), unreal.Vector(0, 0, -100000))
+            result["spawned"] = bool(actor)
+            if actor:
+                comp = actor.get_component_by_class(unreal.StaticMeshComponent)
+                if comp:
+                    comp.set_static_mesh(loaded_asset)
+                origin, extent = actor.get_actor_bounds(False)
+                result["bounds"] = {"origin": [origin.x, origin.y, origin.z], "extent": [extent.x, extent.y, extent.z]}
+                subsys.destroy_actor(actor)
+    else:
+        result["typeOk"] = bool(loaded_asset)
+    if not result["exists"]:
+        result["message"] = "Asset path does not exist in UE."
+    elif not result["typeOk"]:
+        result["message"] = "Asset exists but does not match the configured spawn tool/type."
+    elif spawn_probe and not result["spawned"] and (spawn_tool in ("spawn_blueprint_actor", "spawn_actor")):
+        result["message"] = "Asset exists but the spawn probe failed."
+    else:
+        result["message"] = "Asset validated successfully."
+except Exception as e:
+    result["message"] = str(e)
+print("SWREG_VALIDATION_BEGIN" + json.dumps(result) + "SWREG_VALIDATION_END")`;
+  try {
+    const raw = await _ueExecPythonForRegistry(py, 45_000);
+    const logs = (raw?.result?.python_logs || []).join("\n");
+    const si = logs.indexOf("SWREG_VALIDATION_BEGIN");
+    const ei = logs.indexOf("SWREG_VALIDATION_END");
+    if (si < 0 || ei < 0) throw new Error("UE validation did not return a parseable result");
+    const result = JSON.parse(logs.slice(si + "SWREG_VALIDATION_BEGIN".length, ei));
+    const ok = result.exists && result.typeOk && (!spawnProbe || result.spawned || result.warnings?.length);
+    return {
+      status: ok ? "pass" : "fail",
+      source: "ue",
+      checkedAt: Date.now(),
+      message: result.message || (ok ? "Asset validated successfully." : "Asset validation failed."),
+      details: result,
+    };
+  } catch (err) {
+    return { status: "fail", source: "ue", checkedAt: Date.now(), message: err.message };
+  }
+}
+
+async function _validateRegistryBatch(options = {}) {
+  const {
+    scope = "enabled",
+    spawnProbe = false,
+    force = false,
+    limit = 200,
+  } = options;
+  const registry = assetRegistry.buildAssetRegistry({ serverDir: __dirname });
+  const rows = registry.assets.filter((asset) => {
+    const directSpawnable = !!asset?.spawnTool && (asset?.type === "blueprint" || asset?.type === "static_mesh");
+    if (!directSpawnable) return false;
+    if (scope === "visible" && (asset.enabled === false || asset.hidden === true)) return false;
+    if (scope === "enabled" && asset.enabled === false) return false;
+    if (!force && asset.validation?.status === "pass") return false;
+    return true;
+  }).slice(0, Math.max(1, Number(limit) || 200));
+
+  const updated = [];
+  const summary = { total: rows.length, pass: 0, fail: 0, unknown: 0 };
+  for (const asset of rows) {
+    const validation = await _validateRegistryAsset(asset, spawnProbe);
+    const saved = assetRegistry.setAssetValidation(asset.assetKey, validation, { serverDir: __dirname });
+    updated.push(saved);
+    summary[validation.status] = (summary[validation.status] || 0) + 1;
+  }
+  _reloadAssetCatalog();
+  return { updated, summary };
+}
+
+app.get('/api/asset-registry', (req, res) => {
+  try {
+    res.json(assetRegistry.buildAssetRegistry({ serverDir: __dirname }));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/asset-registry/register', async (req, res) => {
+  try {
+    let asset = assetRegistry.registerAsset(req.body || {}, { serverDir: __dirname });
+    if (req.body?.validate !== false) {
+      const validation = await _validateRegistryAsset(asset, req.body?.spawnProbe !== false);
+      asset = assetRegistry.setAssetValidation(asset.assetKey, validation, { serverDir: __dirname });
+      _reloadAssetCatalog();
+    }
+    res.json({ success: true, ok: true, asset });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/asset-registry/import-folder', (req, res) => {
+  try {
+    const result = assetRegistry.importFolder(req.body || {}, { serverDir: __dirname });
+    _reloadAssetCatalog();
+    res.json({ success: true, ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.patch('/api/asset-registry/:assetKey', (req, res) => {
+  try {
+    const asset = assetRegistry.updateAsset(req.params.assetKey, req.body || {}, { serverDir: __dirname });
+    _reloadAssetCatalog();
+    res.json({ success: true, ok: true, asset });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/asset-registry/:assetKey', (req, res) => {
+  try {
+    const result = assetRegistry.deleteAsset(req.params.assetKey, { serverDir: __dirname });
+    _reloadAssetCatalog();
+    res.json({ success: true, ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/asset-registry/:assetKey/validate', async (req, res) => {
+  try {
+    const registry = assetRegistry.buildAssetRegistry({ serverDir: __dirname });
+    const asset = registry.assets.find((item) => item.assetKey === req.params.assetKey);
+    if (!asset) return res.status(404).json({ error: "asset not found" });
+    const validation = await _validateRegistryAsset(asset, req.body?.spawnProbe !== false);
+    const updated = assetRegistry.setAssetValidation(asset.assetKey, validation, { serverDir: __dirname });
+    _reloadAssetCatalog();
+    res.json({ success: true, ok: true, asset: updated, validation });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/asset-registry/validate-all', async (req, res) => {
+  try {
+    const result = await _validateRegistryBatch({
+      scope: req.body?.scope || "enabled",
+      spawnProbe: req.body?.spawnProbe === true,
+      force: req.body?.force === true,
+      limit: req.body?.limit || 200,
+    });
+    const registry = assetRegistry.buildAssetRegistry({ serverDir: __dirname });
+    res.json({ success: true, ok: true, ...result, registry });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/asset-registry/sync', async (req, res) => {
+  _assetScanDone = false;
+  try {
+    if (_cachedUeConn) await _scanUeAssets();
+  } catch (err) {
+    log.system("warn", `asset-registry sync scan skipped: ${err.message}`);
+  }
+  _reloadAssetCatalog();
+  let validationResult = null;
+  if (req.body?.autoValidate === true) {
+    validationResult = await _validateRegistryBatch({
+      scope: req.body?.scope || "enabled",
+      spawnProbe: req.body?.spawnProbe === true,
+      force: req.body?.force === true,
+      limit: req.body?.limit || 200,
+    });
+  }
+  const registry = assetRegistry.buildAssetRegistry({ serverDir: __dirname });
+  res.json({ success: true, ok: true, ...registry, registry, validationResult });
+});
+
+// ©¤©¤ Agent state (fresh) ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.get('/api/agent-state/:name', async(req,res) => {
   const name = req.params.name;
   const session = agentCtrl.get(name);
@@ -1165,7 +1419,7 @@ app.get('/api/agent-trajectory/:name', (req,res) => {
   res.json({ trajectory: session.trajectory||[], agentName: session.agentName });
 });
 
-// â”€â”€ Agent camera snapshot â€” renders from agent's own POV â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Agent camera snapshot ¡ª renders from agent's own POV ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 const _agentSnapCache = new Map(); // name -> {dataUrl, ts}
 
 // Helper: read a file path returned by UCV and convert to base64 dataUrl.
@@ -1201,7 +1455,7 @@ app.get('/api/agent-camera/:name', async(req,res) => {
   }
 
   // Try strategies in order, use first that works
-  // Strategy 1: vget /camera/actor/{name}/lit â€” plugin renders from actor's own camera
+  // Strategy 1: vget /camera/actor/{name}/lit ¡ª plugin renders from actor's own camera
   //   Requires recompiled plugin with CameraHandler::GetActorCameraLit
   let dataUrl = null;
   try {
@@ -1235,11 +1489,11 @@ app.get('/api/agent-camera/:name', async(req,res) => {
     _agentSnapCache.set(name, { dataUrl, ts: Date.now() });
     return res.json({ dataUrl, ts: Date.now() });
   }
-  res.status(503).json({ error:'No camera image available â€” take a screenshot first' });
+  res.status(503).json({ error:'No camera image available ¡ª take a screenshot first' });
 });
 
 
-// â”€â”€ UE command passthrough (for verifier collision check) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ UE command passthrough (for verifier collision check) ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.post('/api/ue-command', async(req,res) => {
   const { command } = req.body;
   if (!command) return res.status(400).json({ error:'command required' });
@@ -1274,7 +1528,7 @@ app.post('/api/ue-command', async(req,res) => {
   }
 });
 
-// â”€â”€ VLM scene scoring â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ VLM scene scoring ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 // Uses Claude Code CLI (already authenticated, no API key needed).
 // Image is saved to a temp file; Claude reads it via its built-in Read tool.
 app.post('/api/vlm-score', async(req,res) => {
@@ -1348,7 +1602,7 @@ app.post('/api/vlm-score', async(req,res) => {
   }
 });
 
-// â”€â”€ Agent stop-all â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Agent stop-all ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 app.post('/api/agent-stop-all', (req,res) => {
   agentCtrl.stopAll();
   res.json({ ok:true });
@@ -1401,10 +1655,10 @@ app.post('/api/metrics/scene-collision', (req,res) => {
   res.json({ ok:true });
 });
 
-// â”€â”€ Scene check: AABB collision + floating detection via UE Python â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ©¤©¤ Scene check: AABB collision + floating detection via UE Python ©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤©¤
 // Only checks actors spawned in this session (from ctxManager).
 // Uses prefix-matching to find the UE actor with session suffix.
-// Does NOT require PIE â€” runs against the editor world directly.
+// Does NOT require PIE ¡ª runs against the editor world directly.
 app.post('/api/scene-check', async (req, res) => {
   const FLOAT_THRESHOLD = (req.body && req.body.threshold_cm) || 10;
 
@@ -1420,7 +1674,7 @@ app.post('/api/scene-check', async (req, res) => {
       collision_count: 0, collision_pairs: [], checked_actors_count: 0,
       total_overlaps: 0, floating_count: 0, floating_actors: [],
       threshold_cm: FLOAT_THRESHOLD,
-      note: 'No session actors tracked yet â€” spawn objects first',
+      note: 'No session actors tracked yet ¡ª spawn objects first',
     });
   }
 
@@ -1578,7 +1832,7 @@ print('SCENE_CHECK:' + json.dumps(result))
       }
     }
     if (!data) {
-      logToFile('scene-check', `No result â€” logs: ${logs.slice(0,5).join(' | ')}`);
+      logToFile('scene-check', `No result ¡ª logs: ${logs.slice(0,5).join(' | ')}`);
       return res.status(502).json({ error: 'No result from UE', logs: logs.slice(0, 5) });
     }
     if (typeof data.collision_count === 'number') metricsHub.recordSceneCollisions(data.collision_count);

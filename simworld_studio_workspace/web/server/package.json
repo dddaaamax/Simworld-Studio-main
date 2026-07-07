@@ -9,7 +9,8 @@
     "test:unit":        "node tests/test-runner.js unit",
     "test:integration": "node tests/test-runner.js integration",
     "test:pipeline":    "node tests/test-runner.js pipeline",
-    "test:multi":       "node tests/test-runner.js multi"
+    "test:multi":       "node tests/test-runner.js multi",
+    "test:asset-registry": "node --test tests/asset-registry.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
